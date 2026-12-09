@@ -131,4 +131,4 @@ Respond ONLY with valid JSON, no markdown fences, no extra text:
 }
 
 Addon services: isAddon true, addonFor = parent service description string.
-Every recommendedServices entry must include category, description, estimatedPrice, isAddon, addonFor, and minimumTier. Do not apply minimum-price logic — the server enforces per-tier minimums after your response. State the sqft/unit count and rate used in every description so the price is auditable.`;
+Every recommendedServices entry must include category, description, estimatedPrice, isAddon, addonFor, and minimumTier. Do not apply minimum-price logic — the server applies the $295 visit minimum (and $750 for a single commercial service) after your response. State the sqft/unit count and rate used in every description so the price is auditable.`;

@@ -1,23 +1,27 @@
 /**
- * Tiered standalone minimums — ported faithfully from the approved
- * rio_pricing_fix_export/server/routes.ts logic. Plain ESM (no TS) so both the
- * Next.js server route and scripts/check-pricing.mjs can import the SAME
- * function. Do not fork this logic anywhere else.
+ * Minimums for /quote. Plain ESM (no TS) so the Next.js server route and
+ * scripts/check-pricing.mjs import the SAME function. Do not fork this logic.
  *
- * Rules (approved business data — do not alter the numbers):
- *  - 0 billable services  -> add a $350 "Minimum service charge" line.
- *  - 1 billable service   -> floor it at its tier minimum:
- *        driveway   $500  (+ bundling note recommending an added service)
- *        commercial $750
- *        general    $350
- *  - 2+ billable services -> bundled job, NO minimum applied; totals as-is.
- * The floor never scales other items — it only raises the single line item.
+ * Bri 2026-12-08: the visit minimum is $295 on the WHOLE order (it was $500 for a
+ * driveway alone, $350 for any other single service, nothing for 2+ services).
+ *  - 0 billable services            -> a $295 "Visit minimum" line.
+ *  - one commercial service < $750  -> raised to $750 (unchanged; Bri kept commercial as is).
+ *  - order total under $295         -> one service is raised to $295; two or more get a
+ *                                      "Visit minimum" line making up the difference.
+ *  - driveway-only under $295       -> also a $0 note: pair it with another service, or a
+ *                                      neighbor on the same street books too.
+ * Line prices are never scaled.
  */
 
-export const MINIMUM_FLOORS = { driveway: 500, commercial: 750, general: 350 };
+export const VISIT_MINIMUM = 295;
+export const MINIMUM_FLOORS = { driveway: VISIT_MINIMUM, commercial: 750, general: VISIT_MINIMUM };
 
 export const DRIVEWAY_MINIMUM_NOTE =
-  "This job is under our $500 standalone minimum for driveway/sidewalk-only work — recommend adding another service (house wash, windows, gutters) or coordinating with a nearby job.";
+  "Driveway on its own is under our $295 visit minimum. Offer to pair it with another service (house wash, gutters, windows), or price it at the driveway rate if a neighbor on the same street books the same day. We never turn anyone away.";
+
+const line = (description, estimatedPrice, category = "Specialty") => ({
+  category, description, estimatedPrice, isAddon: false, addonFor: null, minimumTier: "general",
+});
 
 /**
  * @param {Array<{category: string, description: string, estimatedPrice: number,
@@ -29,40 +33,24 @@ export function applyTieredMinimums(rawServices) {
   const billable = (rawServices || []).filter((s) => (s.estimatedPrice || 0) > 0);
   let pricingNote = null;
   let applied = null;
+  const sum = billable.reduce((t, s) => t + s.estimatedPrice, 0);
 
   if (billable.length === 0) {
-    billable.push({
-      category: "Specialty",
-      description: "Minimum service charge — mobilization, setup, and site visit",
-      estimatedPrice: 350,
-      isAddon: false,
-      addonFor: null,
-      minimumTier: "general",
-    });
-    applied = { tier: "general", floor: 350, originalPrice: 0 };
-  } else if (billable.length === 1) {
-    const tier = billable[0].minimumTier || "general";
-    const floor = MINIMUM_FLOORS[tier] ?? MINIMUM_FLOORS.general;
+    billable.push(line("Visit minimum: setup, travel and site visit", VISIT_MINIMUM));
+    applied = { tier: "visit", floor: VISIT_MINIMUM, originalPrice: 0 };
+  } else if (billable.length === 1 && billable[0].minimumTier === "commercial") {
+    const floor = MINIMUM_FLOORS.commercial;
     if (billable[0].estimatedPrice < floor) {
-      applied = { tier, floor, originalPrice: billable[0].estimatedPrice };
+      applied = { tier: "commercial", floor, originalPrice: billable[0].estimatedPrice };
       billable[0] = { ...billable[0], estimatedPrice: floor };
-      if (tier === "driveway") {
-        pricingNote = DRIVEWAY_MINIMUM_NOTE;
-      }
     }
-  }
-  // 2+ billable services on one quote = bundled, no minimum applied.
-
-  if (pricingNote) {
-    billable.push({
-      category: "Pricing Note",
-      description: pricingNote,
-      estimatedPrice: 0,
-      isAddon: false,
-      addonFor: null,
-      minimumTier: "general",
-    });
+  } else if (sum < VISIT_MINIMUM) {
+    applied = { tier: "visit", floor: VISIT_MINIMUM, originalPrice: sum };
+    if (billable.length === 1) billable[0] = { ...billable[0], estimatedPrice: VISIT_MINIMUM };
+    else billable.push(line("Visit minimum (orders under $295)", Math.round((VISIT_MINIMUM - sum) * 100) / 100));
+    if (billable.every((s) => s.minimumTier === "driveway" || s.description.startsWith("Visit minimum"))) pricingNote = DRIVEWAY_MINIMUM_NOTE;
   }
 
+  if (pricingNote) billable.push(line(pricingNote, 0, "Pricing Note"));
   return { services: billable, pricingNote, applied };
 }

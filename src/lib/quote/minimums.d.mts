@@ -7,6 +7,7 @@ export declare const MINIMUM_FLOORS: {
 };
 
 export declare const DRIVEWAY_MINIMUM_NOTE: string;
+export declare const VISIT_MINIMUM: number;
 
 export declare function applyTieredMinimums(rawServices: RecommendedService[]): {
   services: RecommendedService[];

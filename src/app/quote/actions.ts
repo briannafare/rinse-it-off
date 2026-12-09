@@ -21,6 +21,7 @@ import type {
 } from "@/lib/quote/types";
 import { dropBalance, halfOf, readBalance, writeBalance } from "@/lib/jobs/balance";
 import { INVOICE_EMAIL_DEPOSIT, INVOICE_EMAIL_FULL, setInvoiceEmailTemplate } from "@/lib/ghl/invoiceEmail";
+import { moveStage } from "@/lib/ghl/stages";
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -528,6 +529,9 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
       }
     }
   }
+
+  // 4b) The card moves to Quote Sent (commercial: Proposal Sent) once it actually went out.
+  if (result.sent.status === "ok") await moveStage(contactId, "quoted");
 
   // 5) Tags: quote-sent + the lead tag (adding an existing tag is a no-op in GHL).
   try {

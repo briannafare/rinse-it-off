@@ -4,6 +4,7 @@ import { track as vaTrack } from "@vercel/analytics";
 import { ArrowRight, Check, MessageSquare, Minus, Phone, Plus } from "lucide-react";
 import { getFreeSlots, submitAssessmentForm } from "../assessment/actions";
 import { lookupHouse } from "./actions";
+import { useFormGuard } from "@/components/Honeypot";
 import { arrivalWindow } from "@/lib/appointment-time.mjs";
 import {
   CONDITION_CAP, DRIVEWAY_SF, FLOOR, HARD, MOSS_LABEL, RATE, SAME_VISIT_OFF, SERVICES, SIZE_BANDS, VISIT_MIN,
@@ -152,7 +153,11 @@ export default function BookPage() {
   }, [wants, slotsLoaded]);
 
   const visitDays = useMemo(() => Object.keys(slotMap).filter((k) => slotMap[k]?.length).sort().slice(0, 21), [slotMap]);
-  const cleanDays = useMemo(cleaningDays, []);
+  // Worked out in the browser after load: the page is prebuilt, so computing this during
+  // render showed the days from deploy day (Bri 2026-12-08: past dates on /book).
+  const [cleanDays, setCleanDays] = useState<string[]>([]);
+  useEffect(() => setCleanDays(cleaningDays()), []);
+  const { guard, trapField } = useFormGuard();
   const toggle = (k: ServiceKey) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
 
   const house: House | null = sqft && stories ? { sqft, stories: Math.min(stories, 3) as Stories, ...outline } : null;
@@ -166,6 +171,13 @@ export default function BookPage() {
   // what adding it really costs: its price less the same-visit savings, never below 0
   const pairPrice = pair && house ? quote(house, [...picked, pair.key], choices).total - total : null;
   const needsMoss = picked.includes("roof-moss") && !moss;
+  // Just a driveway, under the visit minimum: offer add-ons and the neighbor deal; if they still
+  // want only the driveway it goes in as a "talk to us about options" lead (Bri 2026-12-08).
+  const drivewayOnly = picked.length === 1 && picked[0] === "driveway" && !!q && q.minimumGap > 0;
+  const talk = drivewayOnly && wants === "book-cleaning";
+  const drivewayAdds = drivewayOnly && house
+    ? (["house-wash", "gutters", "windows"] as ServiceKey[]).map((k) => ({ k, total: quote(house, [...picked, k], choices).total }))
+    : [];
   const showPrice = !!q && (q.lines.length > 0 || q.review.length > 0) && !needsMoss;
 
   const findHouse = async () => {
@@ -191,7 +203,7 @@ export default function BookPage() {
     vaTrack("Book house lookup", { found: r ? "yes" : "no", outline: r?.footprintSf ? "yes" : "no", src });
   };
 
-  const whenReady = wants === "visit" ? !!slot && !!home : !!cleanDay;
+  const whenReady = wants === "visit" ? !!slot && !!home : talk || !!cleanDay;
   const ready = picked.length > 0 && address.trim() && (wants === "visit" || (house && !needsMoss)) && whenReady && contact.name.trim() && contact.phone.trim();
 
   const submit = async (e: React.FormEvent) => {
@@ -211,9 +223,10 @@ export default function BookPage() {
       appointmentDate: wants === "visit" && slot ? longDate(slot) : undefined,
       appointmentTime: wants === "visit" && slot ? `arriving ${arrivalWindow(slot)}` : undefined,
       appointmentISO: wants === "visit" ? slot || undefined : undefined,
-      source: `Website — One-time cleaning (${wants === "visit" ? "quote visit" : "booked the cleaning"}, ${src})`,
+      source: talk ? `Website — Driveway only (talk to us, ${src})` : `Website — One-time cleaning (${wants === "visit" ? "quote visit" : "booked the cleaning"}, ${src})`,
+      ...guard,
       oneTime: {
-        wants,
+        wants: talk ? "driveway-only" : wants,
         sqft: sqft || undefined,
         sqftSource: sqft ? sqftSource : undefined,
         stories: STORIES.find((s) => s.v === stories)?.label,
@@ -225,7 +238,7 @@ export default function BookPage() {
     });
     setSending(false);
     if (result.success) {
-      vaTrack("Book request", { path: wants, src, services: picked.length, total, plan: planToo ? "yes" : "no" });
+      vaTrack("Book request", { path: talk ? "driveway-only" : wants, src, services: picked.length, total, plan: planToo ? "yes" : "no" });
       setSent(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else {
@@ -251,6 +264,11 @@ export default function BookPage() {
                 {home === "walk-around"
                   ? "You don't need to be there, since she'll walk around the outside and text you the price."
                   : "She'll look at the outside with you and give you the price that day."}{" "}
+              </p>
+            ) : talk ? (
+              <p className="mt-4 text-lg leading-relaxed text-[#3B4247]">
+                We&apos;ll call or text {contact.phone.trim()} about your driveway{cleanDay ? <> and <strong className="text-[#0C1215]">{longDay(cleanDay)}</strong></> : null}.
+                We&apos;ll look at what&apos;s scheduled near you and find a way to make it work.
               </p>
             ) : (
               <p className="mt-4 text-lg leading-relaxed text-[#3B4247]">
@@ -303,6 +321,7 @@ export default function BookPage() {
         </p>
 
         <form onSubmit={submit} className="mt-10 grid gap-5">
+          {trapField}
           <Step n={1} title="Where's the house?">
             <label htmlFor="address" className={label}>Address</label>
             <div className="mt-2 flex gap-2">
@@ -482,14 +501,41 @@ export default function BookPage() {
                 </div>
               )}
 
-              {q.minimumGap > 0 && (
+              {drivewayOnly && (
+                <div className="mt-3 rounded-[10px] bg-[#62C4EB]/25 p-4 text-[15px] leading-snug text-[#0C1215]">
+                  <p>
+                    Your driveway comes to {money(VISIT_MIN - q.minimumGap)}. A visit starts at {money(VISIT_MIN)}, so a driveway on its own is the one
+                    job we don&apos;t usually drive out for. Two ways to make it work:
+                  </p>
+                  <p className="mt-3 font-semibold">Add something while we&apos;re there</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {drivewayAdds.map(({ k, total: t }) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => { toggle(k); vaTrack("Book driveway add", { add: k, src }); }}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border-2 border-[#0C1215] bg-white px-4 text-[15px] font-semibold"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden /> {SERVICES.find((s) => s.key === k)!.label}: {money(t)} total
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-3">
+                    <span className="font-semibold">Or bring a neighbor.</span> When a few houses on the same street book the same day, each of you
+                    pays just the driveway price.
+                  </p>
+                  <p className="mt-3">Still want only the driveway? Send it below and we&apos;ll call you about options. We don&apos;t turn anyone away.</p>
+                </div>
+              )}
+
+              {q.minimumGap > 0 && !drivewayOnly && (
                 <p className="mt-3 rounded-[10px] bg-[#62C4EB]/25 p-3 text-[15px] leading-snug text-[#0C1215]">
                   Your cleaning comes to {money(VISIT_MIN - q.minimumGap)}. A visit starts at {money(VISIT_MIN)}, so add something below or keep it as is. If
                   we&apos;re already working near you that day, we drop the minimum and you pay {money(VISIT_MIN - q.minimumGap)}. We&apos;ll tell you when we confirm your day.
                 </p>
               )}
 
-              {pair && pairPrice !== null && pairPrice > 0 && (
+              {pair && pairPrice !== null && pairPrice > 0 && !drivewayOnly && (
                 <div className="mt-4 rounded-[12px] border-2 border-dashed border-[#0C1215]/30 p-4">
                   <p className="text-[15px] leading-snug text-[#0C1215]">{pair.why}</p>
                   <button
@@ -509,7 +555,7 @@ export default function BookPage() {
             </Step>
           )}
 
-          <Step n={showPrice ? 4 : 3} title={wants === "visit" ? "Pick a time for Bri's visit" : "Pick a day"}>
+          <Step n={showPrice ? 4 : 3} title={wants === "visit" ? "Pick a time for Bri's visit" : talk ? "A day that suits you (optional)" : "Pick a day"}>
             {wants === "book-cleaning" ? (
               <>
                 <div className="-mx-1 flex max-w-full gap-2 overflow-x-auto px-1 pb-2">
@@ -606,17 +652,18 @@ export default function BookPage() {
             <p className="label-caps !tracking-[0.14em]">Your booking</p>
             <p className="mt-2 text-[17px] font-semibold">
               {picked.length ? SERVICES.filter((s) => picked.includes(s.key)).map((s) => s.label).join(", ") : "Pick what needs cleaning above"}
-              {wants === "book-cleaning" && total ? `: ${money(total)}` : ""}
+              {wants === "book-cleaning" && total && !talk ? `: ${money(total)}` : ""}
             </p>
             <p className="mt-1 text-[15px]">
               {wants === "visit"
                 ? slot ? `Free quote visit, ${longDate(slot)}, arriving ${arrivalWindow(slot)}` : "Free quote visit: pick a day and an arrival window above"
+                : talk ? "Just the driveway. We'll call or text you about options."
                 : cleanDay ? `Cleaning on ${longDay(cleanDay)}. We'll text to confirm it.` : "Pick a day above"}
             </p>
 
             {error && <p className="mt-4 rounded-[10px] bg-white p-3 text-[15px] text-[#B42318]">{error}</p>}
             <button type="submit" disabled={!ready || sending} className="btn-print mt-5 inline-flex min-h-[56px] w-full items-center justify-center gap-2 bg-[#F2B632] px-6 text-[#0C1215] disabled:cursor-not-allowed disabled:opacity-60">
-              {sending ? "Sending…" : wants === "visit" ? "Book my quote visit" : "Book my cleaning"}
+              {sending ? "Sending…" : wants === "visit" ? "Book my quote visit" : talk ? "Talk to us about options" : "Book my cleaning"}
               {!sending && <ArrowRight className="h-5 w-5" aria-hidden />}
             </button>
             <p className="mt-3 text-xs leading-relaxed text-[#0C1215]/80">

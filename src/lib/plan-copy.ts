@@ -44,7 +44,7 @@ export const PLAN_SEASONS = [
 ];
 
 export const PLAN_EVERY_VISIT =
-  "Free window cleaning. Outside windows at every visit, with pure water so the glass dries without spots. On their own, window cleanings start at $500. On the plan they add nothing to your price.";
+  "Free window cleaning. Outside windows at every visit, with pure water so the glass dries without spots. On their own, a window cleaning costs a full visit. On the plan it adds nothing to your price.";
 
 export const PLAN_INCLUDED = [
   "Before-and-after photos of every visit",

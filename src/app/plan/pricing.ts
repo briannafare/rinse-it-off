@@ -95,7 +95,7 @@ const mix = (low: number, full: number, t: number) => low + (full - low) * t;
 //    visit costs: the real per-trip minimum, or the tiered per-window price if
 //    that comes to more. Four visits a year. ──────────────────────────────────
 export const WINDOW_VISITS_PER_YEAR = 4;
-export const WINDOW_VISIT_MIN = 500; // real standalone per-trip minimum
+export const WINDOW_VISIT_MIN = 500; // value floor for a window visit; kept by Bri 2026-12-08 when the trip minimum became $295
 // Screens are cleaned free too, while they are off. The customer removes and
 // reinstalls them; Rinse never touches a screen on the frame. Engine rate:
 export const SCREEN_RATE = 9; // per screen, per visit
@@ -209,8 +209,8 @@ export const MODIFIER = {
 
 // ── Per-job minimums: what the crew would actually come out for. Each
 //    seasonal line = max(quantity × rate × modifiers, minimum). ─────────────
-//    Rinse's standalone per-trip minimum is $500, so no seasonal line is ever
-//    under that, and taller houses go up from there.
+//    These are job prices Bri calibrated, not the trip minimum (that is $295 on the
+//    whole order since 2026-12-08; she kept these floors as they are). Taller houses go up.
 export const SIDING_FACTOR = 0.8; // house wash priced 20% under the engine's siding rate
 export const SIDING_MIN: Record<Stories, number> = { 1: 480, 2: 680, 3: 960, 4: 1300 };
 export const ROOF_MIN: Record<Stories, number> = { 1: 500, 2: 700, 3: 950, 4: 1250 };
