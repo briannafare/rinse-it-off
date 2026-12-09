@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { submitAssessmentForm, getFreeSlots, type AssessmentFormData } from "./actions";
 import { arrivalWindow } from "@/lib/appointment-time.mjs";
+import { useFormGuard } from "@/components/Honeypot";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const COMMERCIAL_SERVICES = [
@@ -125,6 +126,7 @@ export default function AssessmentPage() {
   const [error, setError] = useState("");
   // ?type=residential|commercial from the site's links; ?src= from the /plan price page (always a home).
   const [fromPlan, setFromPlan] = useState("");
+  const { guard, trapField } = useFormGuard();
   const [rangeShown, setRangeShown] = useState<{ low: number; high: number; label: string } | undefined>();
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -165,7 +167,7 @@ export default function AssessmentPage() {
     setSending(true);
     const payload: AssessmentFormData = {
       propertyType,
-      services: fromPlan ? ["Yearly plan walk-through"] : services,
+      services: fromPlan === "holiday-lights" ? ["Holiday lights"] : fromPlan ? ["Yearly plan walk-through"] : services,
       name: form.name,
       phone: form.phone,
       email: form.email,
@@ -175,7 +177,9 @@ export default function AssessmentPage() {
       appointmentTime: time || undefined,
       appointmentISO: selectedISO || undefined,
       rangeShown,
-      source: fromPlan ? `Website — Plan walk-through (${fromPlan})` : undefined,
+      // holiday lights reach this form as ?src=holiday-lights; they get their own source (Bri 2026-12-08)
+      source: fromPlan === "holiday-lights" ? "Website — Holiday lights" : fromPlan ? `Website — Plan walk-through (${fromPlan})` : undefined,
+      ...guard,
     };
     const result = await submitAssessmentForm(payload);
     setSending(false);
@@ -252,7 +256,9 @@ export default function AssessmentPage() {
                   : <>Book a free walkthrough.<br /><span style={{ color: "var(--blue)", fontWeight: 500 }}>Is it a business or a home?</span></>}
           </h1>
           <p style={{ fontFamily: "var(--font-body)", color: "var(--text-secondary)", fontSize: "1.0625rem", lineHeight: 1.6, maxWidth: 420, margin: "0 auto" }}>
-            {fromPlan
+            {fromPlan === "holiday-lights"
+              ? "Pick an arrival window below. We measure your roofline and the trees or wreaths you want lit, then quote your lights by the foot. No charge, no commitment."
+              : fromPlan
               ? "Pick an arrival window below. We walk around the house, confirm the work, and give you your exact monthly price for the yearly plan. No charge, no commitment."
               : propertyType === "commercial"
                 ? "Pick an arrival window and we'll walk the property. Itemized price the same day. Not ready? Ask for a written quote."
@@ -267,6 +273,7 @@ export default function AssessmentPage() {
       <div style={{ maxWidth: 560, margin: "0 auto", padding: "32px 20px 64px" }}>
         <div style={{ background: "var(--surface)", border: "1px solid var(--border-light)", borderRadius: "var(--r-2xl)", padding: "clamp(24px, 5vw, 40px)", boxShadow: "var(--shadow-soft)" }}>
           <form onSubmit={handleSubmit}>
+            {trapField}
 
             {/* Step 1 — Property type */}
             <div style={{ marginBottom: 32 }}>

@@ -2,6 +2,8 @@
 
 import { headers } from "next/headers";
 import { createWindow } from "@/lib/abuse-window.mjs";
+import { JUNK_AT, junkReasons, trap } from "@/lib/lead-guard.mjs";
+import { alertOwners } from "@/lib/ghl/alert";
 import { appointmentWindow } from "@/lib/appointment-time.mjs";
 import { cleanRange } from "../plan/pricing";
 import { CONDITION_CAP, HARD, SAME_VISIT_OFF, VISIT_MIN, quote, type Choices, type House, type ServiceKey } from "@/lib/one-time-estimate";
@@ -57,9 +59,12 @@ export interface AssessmentFormData {
   appointmentISO?: string; // exact slot from GHL free-slots (has -07:00/-08:00 offset)
   source?: string; // which form sent it, so flyer QR leads are attributable in GHL
   rangeShown?: { low: number; high: number; label: string }; // the /plan range they saw before booking
+  hp?: string; // hidden field people never see; bots fill it
+  t?: number; // when the form was opened (ms), to spot bots replaying an old request
   // /book (one-time cleaning): a free quote visit, or the cleaning itself with the price confirmed on arrival
   oneTime?: {
-    wants: "visit" | "book-cleaning";
+    // driveway-only: just the driveway, below the visit minimum; a "talk to us about options" lead
+    wants: "visit" | "book-cleaning" | "driveway-only";
     sqft?: number; sqftSource?: "county" | "owner"; stories?: string;
     home?: "home" | "walk-around"; preferredDay?: string; planToo?: boolean;
     // what the page priced; recomputed here so the CRM never trusts the browser's number
@@ -118,6 +123,17 @@ export async function submitAssessmentForm(
       console.warn(`[abuse] assessment submit #${count} from ${ip} in 10 min — tagging needs-review`);
     }
 
+    // A sure bot: answer as if it worked, write nothing.
+    const caught = trap(data);
+    if (caught) {
+      console.warn(`[spam] dropped (${caught}) from ${ip}`);
+      return { success: true };
+    }
+    const junk = junkReasons(data);
+    const spam = junk.length >= JUNK_AT;
+    if (spam) console.warn(`[spam] suspected (${junk.join(", ")}) from ${ip}`);
+    const problems: string[] = [];
+
     if (!GHL_API_KEY) {
       console.error("Missing GHL_API_KEY");
       throw new Error("Missing GHL_API_KEY");
@@ -128,6 +144,7 @@ export async function submitAssessmentForm(
     }
 
     const source = data.source || "Website — Property Audit";
+    const holiday = /holiday/i.test(source);
     const isCommercial = data.propertyType === "commercial";
     const nameParts = data.name.trim().split(" ");
     const firstName = nameParts[0] || "";
@@ -135,8 +152,11 @@ export async function submitAssessmentForm(
 
     const once = data.oneTime;
     const notesLines: string[] = [
+      ...(spam ? [`LIKELY SPAM (${junk.join(", ")}). No pipeline card or appointment was made.`] : []),
       ...(once ? [once.wants === "visit"
         ? `ONE-TIME CLEANING: free quote visit booked (${once.home === "walk-around" ? "they won't be home, OK to walk around" : "they'll be home"}).`
+        : once.wants === "driveway-only"
+        ? `DRIVEWAY ONLY: they want just the driveway, under the $${VISIT_MIN} visit minimum. Call or text them about options: pair it with another service, or a neighbor booking too${once.preferredDay ? `. Day they'd like: ${once.preferredDay}` : ""}.`
         : `ONE-TIME CLEANING: wants the cleaning booked${once.preferredDay ? ` on ${once.preferredDay}` : ""}. Text them to confirm the arrival window. ${once.price ? "Price they saw is below; check the condition on arrival." : "No price shown; price it on arrival."}`] : []),
       `Property Type: ${data.propertyType}`,
       `Services Requested: ${data.services.join(", ") || "Not specified"}`,
@@ -196,8 +216,10 @@ export async function submitAssessmentForm(
         "website-assessment",
         isCommercial ? "lead-com" : "lead-res",
         ...(seen ? ["plan-range-shown"] : []),
-        ...(once ? ["one-time-clean", once.wants === "visit" ? "quote-visit" : "book-cleaning", ...(once.planToo ? ["plan-interest"] : [])] : []),
+        ...(once ? ["one-time-clean", once.wants === "visit" ? "quote-visit" : once.wants, ...(once.planToo ? ["plan-interest"] : [])] : []),
+        ...(holiday ? ["holiday-lights"] : []),
         ...(flagged ? ["needs-review"] : []),
+        ...(spam ? ["spam-suspected"] : []),
       ],
       customFields,
     };
@@ -227,6 +249,7 @@ export async function submitAssessmentForm(
         }).catch((e) => console.error("GHL tag add for existing contact failed:", e));
       } else {
         console.error("GHL contact creation failed:", contactRes.status, errBody);
+        if (!spam) await alertOwners("A website lead did NOT save to GHL", [...leadSummary(data, source), `GHL said: ${contactRes.status} ${errBody.slice(0, 300)}`, "They were shown an error asking them to call."]);
         return {
           success: false,
           error: "Failed to save your request. Please call us directly at (971) 626-4146.",
@@ -239,7 +262,9 @@ export async function submitAssessmentForm(
     //    pipeline once it exists (env). Fail-soft: never blocks the lead.
     const pipelineId = isCommercial ? COMMERCIAL_PIPELINE_ID : RESIDENTIAL_PIPELINE_ID;
     const stageId = isCommercial ? COMMERCIAL_STAGE_ID : RESIDENTIAL_STAGE_ID;
-    if (contactId && pipelineId && stageId) {
+    if (spam) {
+      // no card for likely spam, so the pipeline only shows real people
+    } else if (contactId && pipelineId && stageId) {
       try {
         const oppRes = await fetch(`${GHL_API_BASE}/opportunities/`, {
           method: "POST",
@@ -249,35 +274,44 @@ export async function submitAssessmentForm(
             locationId: GHL_LOCATION_ID,
             pipelineStageId: stageId,
             contactId,
-            name: `${data.name} — ${once ? (once.wants === "visit" ? "One-time cleaning, quote visit" : "One-time cleaning, booked") : `${isCommercial ? "Commercial" : "Residential"} property audit`}`,
+            name: `${data.name} — ${once ? (once.wants === "visit" ? "One-time cleaning, quote visit" : once.wants === "driveway-only" ? "Driveway only, talk about options" : "One-time cleaning, booked") : holiday ? "Holiday lights" : `${isCommercial ? "Commercial" : "Residential"} property audit`}`,
             status: "open",
-            ...(total ? { monetaryValue: total } : {}),
+            // a driveway-only "talk to us" lead is worth the driveway, not the visit minimum
+            ...(total ? { monetaryValue: once?.wants === "driveway-only" && priced ? total - priced.minimumGap : total } : {}),
             source,
           }),
         });
         if (!oppRes.ok) {
-          console.error("GHL opportunity creation failed:", oppRes.status, await oppRes.text());
+          const body = await oppRes.text();
+          console.error("GHL opportunity creation failed:", oppRes.status, body);
+          // a returning contact already has a card: that one stays, not a problem
+          if (!/duplicate|exist/i.test(body)) problems.push(`pipeline card failed (${oppRes.status})`);
         }
       } catch (e) {
         console.error("GHL opportunity error:", e);
+        problems.push("pipeline card failed (network)");
       }
     } else if (contactId && !isCommercial) {
-      console.warn(
-        "Residential opportunity skipped — set GHL_RESIDENTIAL_PIPELINE_ID/STAGE_ID once the Residential pipeline exists."
-      );
+      console.warn("Residential opportunity skipped: GHL_RESIDENTIAL_PIPELINE_ID/STAGE_ID not set.");
+      problems.push("no pipeline card (residential pipeline not set in Vercel)");
     }
 
     // 3) Attach a note with the full structured request (fail-soft).
     if (contactId && notesLines.length > 0) {
       try {
-        await fetch(`${GHL_API_BASE}/contacts/${contactId}/notes`, {
+        const noteRes = await fetch(`${GHL_API_BASE}/contacts/${contactId}/notes`, {
           method: "POST",
           headers: ghlHeaders,
           // userId omitted on purpose: it must be a STAFF id, not the contact id.
           body: JSON.stringify({ body: notesLines.join("\n") }),
         });
+        if (!noteRes.ok) {
+          console.error("GHL note failed:", noteRes.status, await noteRes.text());
+          problems.push(`note with the details failed (${noteRes.status})`);
+        }
       } catch (e) {
         console.error("GHL note error:", e);
+        problems.push("note with the details failed (network)");
       }
     }
 
@@ -285,7 +319,7 @@ export async function submitAssessmentForm(
     //    appointmentISO comes straight from GHL free-slots (already offset-stamped),
     //    so no timezone math. Fail-soft: a booking error never loses the lead —
     //    the requested time is in the note and the crew follows up.
-    if (contactId && data.appointmentISO) {
+    if (contactId && data.appointmentISO && !spam) {
       try {
         // Start AND end as Pacific wall time + offset. A UTC "Z" endTime made
         // GHL book 11:00 AM-7:45 PM (2026-11-06) — see lib/appointment-time.mjs.
@@ -306,15 +340,31 @@ export async function submitAssessmentForm(
         });
         if (!apptRes.ok) {
           console.error("GHL appointment creation failed:", apptRes.status, await apptRes.text());
+          problems.push(`calendar appointment failed (${apptRes.status}); they asked for ${data.appointmentDate} ${data.appointmentTime ?? ""}`);
         }
       } catch (e) {
         console.error("GHL appointment error:", e);
+        problems.push("calendar appointment failed (network)");
       }
     }
 
+    if (problems.length && !spam) {
+      await alertOwners("A website lead only partly saved in GHL", [...leadSummary(data, source), `Contact: ${contactId ?? "none"}`, ...problems.map((p) => `Missing: ${p}`)]);
+    }
     return { success: true };
   } catch (err) {
     console.error("Assessment form submission error:", err);
+    await alertOwners("A website lead hit an error and may not be in GHL", [...leadSummary(data, data.source || "Website — Property Audit"), `Error: ${String(err).slice(0, 300)}`]);
     return { success: false, error: "Something went wrong. Please call us at (971) 626-4146." };
   }
+}
+
+function leadSummary(d: AssessmentFormData, source: string): string[] {
+  return [
+    `${d.name} ${d.phone}${d.email ? ` ${d.email}` : ""}`,
+    d.address && `Address: ${d.address}`,
+    `Wants: ${d.services.join(", ") || "not given"}`,
+    d.appointmentDate && `Asked for: ${d.appointmentDate} ${d.appointmentTime ?? ""}`,
+    `From: ${source}`,
+  ].filter(Boolean) as string[];
 }

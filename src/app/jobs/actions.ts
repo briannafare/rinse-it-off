@@ -9,6 +9,7 @@ import { allReports, readReport, writeReport } from "@/lib/jobs/store";
 import { readBalance, sendBalanceInvoice, waitingBalances, writeBalance } from "@/lib/jobs/balance";
 import { firstName, REPORT_ID, WORKERS, type JobRemarks, type JobReport } from "@/lib/jobs/types";
 import { SITE_URL } from "@/lib/seo";
+import { moveStage } from "@/lib/ghl/stages";
 
 const GHL = "https://services.leadconnectorhq.com";
 const KEY = process.env.GHL_API_KEY;
@@ -179,6 +180,7 @@ export async function sendReport(id: string): Promise<{ ok: true; url: string; s
   // the record in GHL: a note with the link, and a tag workflows can hang off later
   await ghl("POST", `/contacts/${contactId}/notes`, { body: `Job report sent by ${sent.join(" and ")} (${r.date}, lead: ${lead.name}): ${url}` }).catch(() => null);
   await ghl("POST", `/contacts/${contactId}/tags`, { tags: ["job-report-sent"] }).catch(() => null);
+  await moveStage(contactId, "complete"); // the job is done: card to Complete, marked won
   await writeReport({ ...r, client: { ...r.client, contactId }, status: "sent", sentAt: Date.now(), updatedAt: Date.now() });
   return { ok: true, url, sent, problems };
 }
@@ -235,6 +237,7 @@ export async function billBalance(
   if (!res.ok) return res;
   // Marked billed as soon as the invoice exists, even if the send hiccupped, so a second tap can't bill twice.
   await writeBalance({ ...b, status: "billed", balanceInvoiceId: res.invoiceId, billedAt: Date.now(), billedBy: lead.name });
+  await moveStage(b.contactId, "complete");
   await writeReport({ ...r, balanceId: depositInvoiceId, updatedAt: Date.now() });
   await ghl("POST", `/contacts/${b.contactId}/notes`, {
     body: `Job marked done by ${lead.name} (${pacificToday()}). Balance invoice for $${b.balance.toFixed(2)} ${res.sent ? "sent" : "made in GHL, not sent"}.`,

@@ -770,7 +770,7 @@ export default function PlanCalculator({ src, dryRun = false }: { src: string; d
                 {detail ? <>Your exact price, <span className="accent">custom to your house.</span></> : <>Four cleanings a year. <span className="accent">Free windows at every one.</span></>}
               </h1>
               <HalFlyIn className="hal" />
-              <p>{detail ? "Your address and window count, and you'll see your exact monthly price." : "On their own, window cleanings start at $500. On the plan they\u2019re free."}</p>
+              <p>{detail ? "Your address and window count, and you'll see your exact monthly price." : "On their own, a window cleaning costs a full visit. On the plan they\u2019re free."}</p>
             </div>
           </div>
 

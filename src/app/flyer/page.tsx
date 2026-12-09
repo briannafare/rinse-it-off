@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { submitAssessmentForm } from "@/app/assessment/actions";
+import { useFormGuard } from "@/components/Honeypot";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -64,6 +65,7 @@ export default function FlyerPage() {
   const [propertyType, setPropertyType] = useState<"commercial" | "residential" | "">("");
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", message: "" });
+  const { guard, trapField } = useFormGuard();
 
   // Calendar state
   const [calYear, setCalYear] = useState(today.getFullYear());
@@ -116,6 +118,7 @@ export default function FlyerPage() {
       address: form.address,
       message: form.message,
       source: "Flyer QR — Property Audit",
+      ...guard,
       ...(selectedDay
         ? {
             appointmentDate: formatDate(calYear, calMonth, selectedDay),
@@ -222,6 +225,7 @@ export default function FlyerPage() {
         <div className="max-w-2xl mx-auto">
           <div className="bg-white rounded-[4px] p-6 sm:p-8">
             <form onSubmit={handleSubmit} noValidate>
+              {trapField}
 
               {/* ── Step 1: Property type ── */}
               <div className="mb-8">

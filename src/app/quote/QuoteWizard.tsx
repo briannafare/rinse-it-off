@@ -1030,7 +1030,7 @@ export default function QuoteWizard() {
                 {(draft.analysis.minimumApplied || draft.analysis.pricingNote) && (
                   <div className="rounded-[4px] border border-[#FED7AA] bg-[#FFF7ED] p-4 text-sm text-[#9A3412]">
                     {draft.analysis.minimumApplied && <p className="font-semibold">
-                      Standalone minimum applied — {draft.analysis.minimumApplied.tier} floor $
+                      {draft.analysis.minimumApplied.tier === "visit" ? "Visit minimum" : "Commercial minimum"} applied: $
                       {draft.analysis.minimumApplied.floor}
                       {draft.analysis.minimumApplied.originalPrice > 0
                         ? ` (raised from $${draft.analysis.minimumApplied.originalPrice})`
