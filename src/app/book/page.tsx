@@ -477,7 +477,7 @@ export default function BookPage() {
                   </li>
                 ))}
               </ul>
-              {q.lines.length > 0 && (
+              {q.lines.length > 0 && !drivewayOnly && (
                 <p className="mt-3 flex items-baseline justify-between gap-4 border-t-2 border-[#0C1215] pt-3 text-[20px] font-semibold text-[#0C1215]">
                   <span>{q.review.length ? "Total so far" : "Total"}</span>
                   <span className="tabular-nums">{money(total)}</span>

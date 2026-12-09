@@ -276,7 +276,8 @@ export async function submitAssessmentForm(
             contactId,
             name: `${data.name} — ${once ? (once.wants === "visit" ? "One-time cleaning, quote visit" : once.wants === "driveway-only" ? "Driveway only, talk about options" : "One-time cleaning, booked") : holiday ? "Holiday lights" : `${isCommercial ? "Commercial" : "Residential"} property audit`}`,
             status: "open",
-            ...(total ? { monetaryValue: total } : {}),
+            // a driveway-only "talk to us" lead is worth the driveway, not the visit minimum
+            ...(total ? { monetaryValue: once?.wants === "driveway-only" && priced ? total - priced.minimumGap : total } : {}),
             source,
           }),
         });
