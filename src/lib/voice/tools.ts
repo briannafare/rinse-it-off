@@ -137,7 +137,7 @@ export function parseServices(raw: unknown): ServiceKey[] {
   return [...keys];
 }
 
-export type PriceInput = { contactId?: string; phone?: string; address?: string; services?: unknown; stories?: unknown; squareFeet?: unknown; moss?: unknown; windows?: unknown; driveway?: unknown; hardToReach?: unknown };
+export type PriceInput = { contactId?: string; phone?: string; address?: string; services?: unknown; stories?: unknown; squareFeet?: unknown; moss?: unknown; windows?: unknown; driveway?: unknown; hardToReach?: unknown; buildup?: unknown };
 
 async function work(p: PriceInput) {
   const c = await findContact(p);
@@ -150,20 +150,21 @@ async function work(p: PriceInput) {
   const said = Number(String(p.stories || "").replace(/\D/g, ""));
   const stories = (said >= 1 && said <= 3 ? said : guessStories(sqft, county?.footprintSf) || 2) as Stories;
   if (said >= 4) return { error: "Four or more stories gets a fixed price from photos, not an instant one. Ask them to text a photo of each side of the house to this number, or offer Bri's free visit." };
-  const moss = (["light", "patchy", "thick"].find((m) => String(p.moss || "").toLowerCase().includes(m)) || "patchy") as Moss;
+  const heavy = /heavy|years|never|thick|bad/i.test(String(p.buildup || ""));
+  const moss = (["light", "patchy", "thick"].find((m) => String(p.moss || "").toLowerCase().includes(m)) || (heavy ? "thick" : "patchy")) as Moss;
   const driveway = (["small", "typical", "large"].find((m) => String(p.driveway || "").toLowerCase().includes(m)) || "typical") as Driveway;
   const windows = Number(String(p.windows || "").replace(/\D/g, "")) || includedWindows(sqft);
   const hard = /yes|true|tall|steep|slope|hill|cedar|shake|tile|stucco|paint/i.test(String(p.hardToReach || "")) ? (["lift", "surface"] as Choices["hard"]) : [];
   const choices: Choices = { moss, windows, driveway, hard };
   const house = { sqft, stories, footprintSf: county?.footprintSf, perimeterFt: county?.perimeterFt };
-  return { c, addr: county?.matched || addr, picked, house, choices, q: quote(house, picked, choices), fromCounty: !!county };
+  return { c, addr: county?.matched || addr, picked, house, choices, q: quote(house, picked, choices), fromCounty: !!county, heavy };
 }
 
 /** Price only: nothing is created. */
 export async function price(p: PriceInput): Promise<string> {
   const w = await work(p);
   if ("error" in w) return w.error!;
-  const { q, house, addr, picked, fromCounty } = w;
+  const { q, house, addr, picked, fromCounty, heavy } = w;
   const lines = q.lines.map((l) => `${l.label} ${usd(l.price)}`);
   const s: string[] = [];
   s.push(`House: ${addr || "address not given"}, ${house.sqft.toLocaleString("en-US")} sq ft${fromCounty ? " from county records" : " as they said"}, ${house.stories} ${house.stories === 1 ? "story" : "stories"}.`);
@@ -172,7 +173,9 @@ export async function price(p: PriceInput): Promise<string> {
   if (q.unpriced.length) s.push(`${q.unpriced.join(" and ")}: no instant price. Offer Bri's free visit to look.`);
   const add = pairing(picked);
   if (add) s.push(`Good add-on to mention once: ${SERVICES.find((x) => x.key === add.key)!.label}. ${add.why}`);
-  s.push("The crew confirms the price on arrival, before any work starts; condition can move it by at most $75 and only with their OK. Offer to text the estimate so they can accept it.");
+  if (fromCounty) s.push(`Before you give the price, check the house with them: "County records show about ${house.sqft.toLocaleString("en-US")} square feet, ${house.stories} ${house.stories === 1 ? "story" : "stories"}. Sound right?" If not, run this again with what they say.`);
+  if (heavy) s.push("Heavy buildup: this is priced for thick moss. Tell them years of moss or algae can take a second trip (we treat it one day and come back to finish) and the price can change once the crew sees it. Use the photo-request text so the team can confirm the price from photos before the visit.");
+  s.push("When you say the price, say it holds unless the crew finds something different on site from what you talked about, and they'd check with them before changing anything. Offer to text the estimate so they can accept it.");
   return s.join(" ");
 }
 
@@ -180,7 +183,7 @@ export async function price(p: PriceInput): Promise<string> {
 export async function sendEstimate(p: PriceInput): Promise<string> {
   const w = await work(p);
   if ("error" in w) return w.error!;
-  const { c, q, addr } = w;
+  const { c, q, addr, heavy } = w;
   if (!c) return "I need their record first. Get their full name and confirm the phone number they're calling from, and take a message for Bri instead.";
   if (!q.lines.length) return "Nothing here has an instant price, so there's no estimate to send. Offer Bri's free visit.";
   const now = new Date();
@@ -197,7 +200,7 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
       contactDetails: { id: c.id, name: name(c), ...(c.email ? { email: c.email } : {}), ...(c.phone ? { phoneNo: c.phone } : {}) },
       items: q.minimumGap ? [...lines, { name: "Visit minimum", description: "Every visit is at least $295", currency: "USD", qty: 1, amount: q.minimumGap, type: "one_time" }] : lines,
       discount: off > 0 ? { type: "fixed", value: off, description: "Two or more services on one visit" } : { type: "percentage", value: 0 },
-      termsNotes: "<ul><li>The crew confirms the price on arrival, before any work starts</li><li>Services weather-dependent</li><li>48-hour re-rinse guarantee</li></ul>",
+      termsNotes: `<ul><li>Priced from county records and the condition described on the phone. If the crew finds something different on site, like heavier moss or algae, they'll check with you before changing anything</li>${heavy ? "<li>Years of moss or algae can take a second trip: we treat it one day and come back to finish. The crew confirms the price once they see it</li>" : ""}<li>Services weather-dependent</li><li>48-hour re-rinse guarantee</li></ul>`,
       sentTo: { ...(c.email ? { email: [c.email] } : {}), ...(c.phone ? { phoneNo: [c.phone] } : {}) },
     },
   });
