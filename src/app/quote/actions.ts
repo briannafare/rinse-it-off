@@ -155,7 +155,7 @@ function toE164(p?: string): string {
 }
 
 function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); // UTC is "tomorrow" after 4pm Pacific and GHL rejects it
 }
 
 // ── Send to GHL (Step 5) ──────────────────────────────────────────────────────

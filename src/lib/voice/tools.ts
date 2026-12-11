@@ -184,7 +184,7 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
   if (!c) return "I need their record first. Get their full name and confirm the phone number they're calling from, and take a message for Bri instead.";
   if (!q.lines.length) return "Nothing here has an instant price, so there's no estimate to send. Offer Bri's free visit.";
   const now = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const iso = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); // GHL rejects a UTC "tomorrow" after 4pm Pacific
   const lines = q.lines.map((l) => ({ name: l.label, description: addr ? `At ${addr}` : "", currency: "USD", qty: 1, amount: l.price, type: "one_time" }));
   const off = q.subtotal - q.total; // same-visit discount, net of the minimum
   const est = await ghl<{ _id?: string; estimateNumber?: number; total?: number }>("/invoices/estimate", {
