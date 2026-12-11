@@ -101,8 +101,8 @@ export default function GiveawayRulesPage() {
                 </h2>
                 <p className="mt-3 text-base leading-relaxed text-[#3B4247]">
                   From December 13 to December 24, 2026, we post one question a day on Instagram and
-                  Facebook. Answer it in the comments and send us that day&apos;s secret word by
-                  direct message, and you have one entry for that day. Bonus entries come from
+                  Facebook. Answer it in the comments and DM us the word COAST, and you have one
+                  entry for that day. Bonus entries come from
                   sharing on Instagram, requesting a free quote, and sending us a friend who requests
                   one. On December 25 we draw one winner at random for $350 toward a stay at The
                   Louie Boutique Motel in Newport, Oregon, plus a road-trip kit from two Portland-area
@@ -143,9 +143,8 @@ export default function GiveawayRulesPage() {
                   morning, one for each of the 12 days.
                 </p>
                 <p>
-                  Each day&apos;s entry counts on its own day only. Your comment and that day&apos;s
-                  secret word have to reach us by 11:59 pm Pacific time on the day the post went up.
-                  A word that arrives on a later day doesn&apos;t count.
+                  Each day&apos;s entry counts on its own day only. Your comment and your COAST message
+                  have to reach us by 11:59 pm Pacific time on the day the post went up.
                 </p>
               </Rule>
 
@@ -156,7 +155,7 @@ export default function GiveawayRulesPage() {
                     <>Follow <a href={IG_URL} className={a}>{IG}</a>.</>,
                     <>Comment your answer to that day&apos;s question on that day&apos;s post.</>,
                     <>Tag a friend in that same comment.</>,
-                    <>Send us that day&apos;s secret word by direct message. The word is in that day&apos;s video.</>,
+                    <>DM us the word COAST.</>,
                   ]}
                 />
                 <p className="pt-2 font-semibold text-[#0C1215]">On Facebook, do all three:</p>
@@ -164,7 +163,7 @@ export default function GiveawayRulesPage() {
                   items={[
                     <>Follow or like the Rinse It Off page.</>,
                     <>Comment your answer to that day&apos;s question on that day&apos;s post.</>,
-                    <>Send us that day&apos;s secret word on Messenger.</>,
+                    <>DM us the word COAST on Messenger.</>,
                   ]}
                 />
                 <p className="pt-2">
@@ -226,7 +225,7 @@ export default function GiveawayRulesPage() {
                 </p>
                 <p>
                   Before we announce anyone, a person on our team checks the winner&apos;s entries by
-                  hand: the follow, the comments, the tagged friend on Instagram, the secret words and
+                  hand: the follow, the comments, the tagged friend on Instagram, the COAST messages and
                   any confirmed quote.
                 </p>
               </Rule>
