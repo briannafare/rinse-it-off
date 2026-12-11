@@ -123,6 +123,7 @@ export default function BookPage() {
   const [home, setHome] = useState<"" | "home" | "walk-around">("");
   const [notes, setNotes] = useState("");
   const [referredBy, setReferredBy] = useState("");
+  const [giveawayHandle, setGiveawayHandle] = useState("");
   const [planToo, setPlanToo] = useState(false);
   const [contact, setContact] = useState({ name: "", phone: "", email: "" });
   const [sending, setSending] = useState(false);
@@ -222,6 +223,7 @@ export default function BookPage() {
       address,
       message: notes,
       referredBy: referredBy.trim() || undefined,
+      giveawayHandle: giveawayHandle.trim() || undefined,
       appointmentDate: wants === "visit" && slot ? longDate(slot) : undefined,
       appointmentTime: wants === "visit" && slot ? `arriving ${arrivalWindow(slot)}` : undefined,
       appointmentISO: wants === "visit" ? slot || undefined : undefined,
@@ -618,13 +620,21 @@ export default function BookPage() {
               </>
             )}
 
-            {/* 12 Days giveaway (Dec 13-24, 2026): a friend who requests a quote names who sent them; both get bonus entries */}
+            {/* 12 Days giveaway (Dec 13-24, 2026, rules at /giveaway): the requester's own IG/FB name matches the quote
+                to their DM entries; a friend who sent them gets referral entries. Shown with ?src=12days* or until Dec 25. */}
             {(src.startsWith("12days") || Date.now() < Date.UTC(2026, 11, 26, 8)) && (
               <>
+                <label htmlFor="giveawayHandle" className={`${label} mt-6`}>
+                  Entering the giveaway? Your Instagram or Facebook name <span className="font-normal text-[#5F676C]">(optional)</span>
+                </label>
+                <input id="giveawayHandle" className={`${input} mt-2`} placeholder="@yourname" autoCapitalize="none" value={giveawayHandle} onChange={(e) => setGiveawayHandle(e.target.value)} />
                 <label htmlFor="referredBy" className={`${label} mt-6`}>
                   Who sent you? <span className="font-normal text-[#5F676C]">(giveaway referral, optional)</span>
                 </label>
-                <input id="referredBy" className={`${input} mt-2`} placeholder="Their name" value={referredBy} onChange={(e) => setReferredBy(e.target.value)} />
+                <input id="referredBy" className={`${input} mt-2`} placeholder="Their name or @handle" value={referredBy} onChange={(e) => setReferredBy(e.target.value)} />
+                <p className="mt-2 text-sm text-[#5F676C]">
+                  <a href="/giveaway" className="underline">Giveaway rules</a>
+                </p>
               </>
             )}
 

@@ -27,6 +27,10 @@ const CF_ACCESS_NOTES = "sL97gzPiCMVzGZ58Cgns";
 const CF_RANGE_LOW = "dmyq3p2Y2XG931HFWraG";
 const CF_RANGE_HIGH = "rBbHvU6vbWBwRMEWOryU";
 const CF_RANGE_FOR = "VeGtDOjdtNV6LhuGz1IH";
+// 12 Days of Rinse It Off giveaway (Dec 13-24, 2026). Created 2026-12-10.
+const CF_GIVEAWAY_REFERRAL = "ivg59bRd6iDDdm7tLCwL"; // "Who sent you? (giveaway referral)"
+const CF_GIVEAWAY_HANDLE = "R7u1J1sjWmDOZhHiqX9f"; // "Giveaway Instagram or Facebook name"
+const CF_GIVEAWAY_SOURCE = "3LsFMF8dONg8vsqSshGS"; // "Giveaway source" (12days-fb / 12days-ig / 12days-site)
 // Property Assessment calendar (slug rio-property-audit), 45-min slots, Kenn primary.
 const AUDIT_CALENDAR_ID = process.env.GHL_AUDIT_CALENDAR_ID || "tA6NtDSKU60mNlSNXLS9";
 const SLOT_MINUTES = 60; // the one-hour arrival window (Bri 2026-11-10); the calendar holds 45 min after it for the visit
@@ -59,6 +63,7 @@ export interface AssessmentFormData {
   appointmentISO?: string; // exact slot from GHL free-slots (has -07:00/-08:00 offset)
   source?: string; // which form sent it, so flyer QR leads are attributable in GHL
   referredBy?: string; // /book "Who sent you?" (12 Days giveaway referral)
+  giveawayHandle?: string; // /book: the requester's own Instagram or Facebook name, to match their DM entries
   rangeShown?: { low: number; high: number; label: string }; // the /plan range they saw before booking
   hp?: string; // hidden field people never see; bots fill it
   t?: number; // when the form was opened (ms), to spot bots replaying an old request
@@ -147,7 +152,11 @@ export async function submitAssessmentForm(
     const source = data.source || "Website — Property Audit";
     const holiday = /holiday/i.test(source);
     const referredBy = (data.referredBy || "").trim().slice(0, 80);
-    const giveaway = /12days/i.test(source) || !!referredBy; // 12 Days of Rinse It Off: quote requests earn entries
+    const giveawayHandle = (data.giveawayHandle || "").trim().slice(0, 80);
+    const giveawaySrc = source.match(/12days[\w-]*/i)?.[0].toLowerCase() || "";
+    // 12 Days of Rinse It Off: a quote request earns 5 entries once Bri or Alstun confirm it is real
+    // (tag giveaway-quote-pending -> giveaway-quote-confirmed). ~/brain/systems/content-engine/giveaway_draw.py counts them.
+    const giveaway = !!giveawaySrc || !!referredBy || !!giveawayHandle;
     const isCommercial = data.propertyType === "commercial";
     const nameParts = data.name.trim().split(" ");
     const firstName = nameParts[0] || "";
@@ -196,7 +205,14 @@ export async function submitAssessmentForm(
     }
     if (once?.planToo) notesLines.push("Also wants the yearly plan priced.");
     if (data.message) notesLines.push(`Notes: ${data.message}`);
-    if (referredBy) notesLines.push(`GIVEAWAY REFERRAL: sent by ${referredBy}. Both get 5 bonus entries in The 12 Days of Rinse It Off.`);
+    if (giveaway) {
+      notesLines.push(
+        `12 DAYS GIVEAWAY QUOTE (${giveawaySrc || "website"})` +
+          (giveawayHandle ? `. Their Instagram/Facebook: ${giveawayHandle}` : ". No Instagram/Facebook name given") +
+          (referredBy ? `. Sent by: ${referredBy} (5 entries to them too)` : "") +
+          `. Counts for 5 entries only after you confirm it is a real request for an in-area property: change tag giveaway-quote-pending to giveaway-quote-confirmed (or giveaway-quote-rejected).`,
+      );
+    }
     // Saved so the walk-through's final price can be checked against what the page promised.
     const seen = cleanRange(data.rangeShown);
     if (seen) notesLines.unshift(`RANGE SHOWN ON /plan: $${seen.low} to $${seen.high} a month (${seen.label || "size and stories"}). Note where the final price lands.`);
@@ -205,6 +221,12 @@ export async function submitAssessmentForm(
       ...(data.message ? [{ id: CF_ACCESS_NOTES, value: data.message }] : []),
       ...(seen ? [{ id: CF_RANGE_LOW, value: seen.low }, { id: CF_RANGE_HIGH, value: seen.high }, { id: CF_RANGE_FOR, value: seen.label }] : []),
     ];
+    const giveawayFields = [
+      ...(referredBy ? [{ id: CF_GIVEAWAY_REFERRAL, value: referredBy }] : []),
+      ...(giveawayHandle ? [{ id: CF_GIVEAWAY_HANDLE, value: giveawayHandle }] : []),
+      ...(giveaway ? [{ id: CF_GIVEAWAY_SOURCE, value: giveawaySrc || "website" }] : []),
+    ];
+    customFields.push(...giveawayFields);
 
     const payload: Record<string, unknown> = {
       locationId: GHL_LOCATION_ID,
@@ -222,8 +244,8 @@ export async function submitAssessmentForm(
         ...(seen ? ["plan-range-shown"] : []),
         ...(once ? ["one-time-clean", once.wants === "visit" ? "quote-visit" : once.wants, ...(once.planToo ? ["plan-interest"] : [])] : []),
         ...(holiday ? ["holiday-lights"] : []),
-        ...(giveaway ? ["giveaway-12days"] : []),
-        ...(referredBy ? ["giveaway-referral"] : []),
+        ...(giveaway && !spam ? ["giveaway-quote-pending"] : []),
+        ...(referredBy && !spam ? ["giveaway-referral"] : []),
         ...(flagged ? ["needs-review"] : []),
         ...(spam ? ["spam-suspected"] : []),
       ],
@@ -253,6 +275,14 @@ export async function submitAssessmentForm(
           headers: ghlHeaders,
           body: JSON.stringify({ tags: payload.tags }),
         }).catch((e) => console.error("GHL tag add for existing contact failed:", e));
+        // the create call's custom fields never landed on the existing contact; write the giveaway ones
+        if (giveawayFields.length) {
+          await fetch(`${GHL_API_BASE}/contacts/${existing}`, {
+            method: "PUT",
+            headers: ghlHeaders,
+            body: JSON.stringify({ customFields: giveawayFields }),
+          }).catch((e) => console.error("GHL giveaway fields for existing contact failed:", e));
+        }
       } else {
         console.error("GHL contact creation failed:", contactRes.status, errBody);
         if (!spam) await alertOwners("A website lead did NOT save to GHL", [...leadSummary(data, source), `GHL said: ${contactRes.status} ${errBody.slice(0, 300)}`, "They were shown an error asking them to call."]);
