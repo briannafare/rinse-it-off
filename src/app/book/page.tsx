@@ -122,6 +122,7 @@ export default function BookPage() {
   const [slot, setSlot] = useState("");
   const [home, setHome] = useState<"" | "home" | "walk-around">("");
   const [notes, setNotes] = useState("");
+  const [referredBy, setReferredBy] = useState("");
   const [planToo, setPlanToo] = useState(false);
   const [contact, setContact] = useState({ name: "", phone: "", email: "" });
   const [sending, setSending] = useState(false);
@@ -220,6 +221,7 @@ export default function BookPage() {
       email: contact.email,
       address,
       message: notes,
+      referredBy: referredBy.trim() || undefined,
       appointmentDate: wants === "visit" && slot ? longDate(slot) : undefined,
       appointmentTime: wants === "visit" && slot ? `arriving ${arrivalWindow(slot)}` : undefined,
       appointmentISO: wants === "visit" ? slot || undefined : undefined,
@@ -613,6 +615,16 @@ export default function BookPage() {
                     Book the cleaning instead
                   </button>
                 </p>
+              </>
+            )}
+
+            {/* 12 Days giveaway (Dec 13-24, 2026): a friend who requests a quote names who sent them; both get bonus entries */}
+            {(src.startsWith("12days") || Date.now() < Date.UTC(2026, 11, 26, 8)) && (
+              <>
+                <label htmlFor="referredBy" className={`${label} mt-6`}>
+                  Who sent you? <span className="font-normal text-[#5F676C]">(giveaway referral, optional)</span>
+                </label>
+                <input id="referredBy" className={`${input} mt-2`} placeholder="Their name" value={referredBy} onChange={(e) => setReferredBy(e.target.value)} />
               </>
             )}
 

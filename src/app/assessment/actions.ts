@@ -58,6 +58,7 @@ export interface AssessmentFormData {
   appointmentTime?: string;
   appointmentISO?: string; // exact slot from GHL free-slots (has -07:00/-08:00 offset)
   source?: string; // which form sent it, so flyer QR leads are attributable in GHL
+  referredBy?: string; // /book "Who sent you?" (12 Days giveaway referral)
   rangeShown?: { low: number; high: number; label: string }; // the /plan range they saw before booking
   hp?: string; // hidden field people never see; bots fill it
   t?: number; // when the form was opened (ms), to spot bots replaying an old request
@@ -145,6 +146,8 @@ export async function submitAssessmentForm(
 
     const source = data.source || "Website — Property Audit";
     const holiday = /holiday/i.test(source);
+    const referredBy = (data.referredBy || "").trim().slice(0, 80);
+    const giveaway = /12days/i.test(source) || !!referredBy; // 12 Days of Rinse It Off: quote requests earn entries
     const isCommercial = data.propertyType === "commercial";
     const nameParts = data.name.trim().split(" ");
     const firstName = nameParts[0] || "";
@@ -193,6 +196,7 @@ export async function submitAssessmentForm(
     }
     if (once?.planToo) notesLines.push("Also wants the yearly plan priced.");
     if (data.message) notesLines.push(`Notes: ${data.message}`);
+    if (referredBy) notesLines.push(`GIVEAWAY REFERRAL: sent by ${referredBy}. Both get 5 bonus entries in The 12 Days of Rinse It Off.`);
     // Saved so the walk-through's final price can be checked against what the page promised.
     const seen = cleanRange(data.rangeShown);
     if (seen) notesLines.unshift(`RANGE SHOWN ON /plan: $${seen.low} to $${seen.high} a month (${seen.label || "size and stories"}). Note where the final price lands.`);
@@ -218,6 +222,8 @@ export async function submitAssessmentForm(
         ...(seen ? ["plan-range-shown"] : []),
         ...(once ? ["one-time-clean", once.wants === "visit" ? "quote-visit" : once.wants, ...(once.planToo ? ["plan-interest"] : [])] : []),
         ...(holiday ? ["holiday-lights"] : []),
+        ...(giveaway ? ["giveaway-12days"] : []),
+        ...(referredBy ? ["giveaway-referral"] : []),
         ...(flagged ? ["needs-review"] : []),
         ...(spam ? ["spam-suspected"] : []),
       ],
