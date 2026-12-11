@@ -202,8 +202,13 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
     },
   });
   const id = est?._id;
-  if (!id) return "The estimate didn't save. Tell them Bri will text it to them, and take a message with the services they want.";
+  const quoteLines = [`${name(c)} · ${c.phone || c.email || "no phone"}`, addr || "no address", ...q.lines.map((l) => `${l.label}: ${usd(l.price)}`), `Total ${usd(q.total)}`];
+  if (!id) {
+    await alertOwners("Maggie quoted a job: send the estimate", quoteLines);
+    return "The estimate didn't save in the system, so Bri and Alstun were just texted the quote. Tell them Bri will text the written estimate shortly.";
+  }
   const sent = await send("estimate", id, c);
+  if (!sent) await alertOwners(`Maggie's estimate ${est?.estimateNumber ?? ""} saved but didn't send`, quoteLines);
   await ghl(`/contacts/${c.id}/tags`, { method: "POST", body: { tags: ["quote-sent", "maggie-quote"] } });
   return sent
     ? `Done: estimate ${est?.estimateNumber ?? ""} for ${usd(q.total)} was just texted${c.email ? " and emailed" : ""} to them. They tap the link and accept it, then pick a day with you or Bri.`

@@ -29,7 +29,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ tool: s
   const hid = req.headers.get("x-contact-id"), hphone = req.headers.get("x-contact-phone");
   if (hid && !hid.includes("{{")) args.contactId = hid;
   if (hphone && !hphone.includes("{{")) args.phone = hphone;
-  console.log(`[voice] ${tool} in: ${raw.slice(0, 600)} | hdr id=${hid} phone=${hphone}`);
+  // Retell-style payloads carry the call itself; the number it came from beats a number said aloud.
+  const call = body.call as { from_number?: string } | undefined;
+  if (!args.contactId && call?.from_number) args.phone = call.from_number;
+  const hdrs = [...req.headers.keys()].filter((k) => k !== "x-voice-secret").join(",");
+  console.log(`[voice] ${tool} in: ${raw.slice(0, 600)} | hdr id=${hid} phone=${hphone} | headers ${hdrs}`);
 
   try {
     const result = await fn(args);
