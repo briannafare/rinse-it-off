@@ -47,6 +47,14 @@ export const VISIT_MIN = 295;
 export const SAME_VISIT_OFF = 75; // two or more services on one visit share the drive and setup
 export const ROOF_GUTTER_SHARE = 0.5; // the roof job already flushes the gutters; a full clean on top is half price
 export const CONDITION_CAP = 75;
+// Bri 2026-12-10, from a tall, complex house (2 stories over a daylight basement, steep peaks) the
+// engine had at $795 that she'd bid $1,000 treated or $1,400 with the moss knocked off.
+export const STEEP_ROOF = 1.5; // roof area over footprint on steep, many-peaked roofs (1.15 at 6/12 pitch)
+export const MOSS_OFF = 1.4; // thick moss knocked off on the visit, on top of the treatment
+// Seasonal holiday lights, per linear foot (Bri 2026-12-10): roofline by its height, and the
+// details (windows, eaves, lower rooflines) at the first-floor rate. Permanent lights: estimate visit only.
+export const LIGHTS_LF: Record<Stories, number> = { 1: 8, 2: 10, 3: 12 };
+export const LIGHTS_DETAIL_LF = 8;
 export const DRIVEWAY_SF: Record<Driveway, number> = { small: 450, typical: 750, large: 1100 }; // driveway + front walk
 export const MOSS_LABEL: Record<Moss, string> = {
   light: "A little green in spots",
@@ -59,8 +67,9 @@ export interface House {
   stories: Stories;
   footprintSf?: number; // measured building outline, when Metro has it
   perimeterFt?: number;
+  steep?: boolean; // steep or many-peaked roof
 }
-export interface Choices { moss: Moss; windows: number; driveway: Driveway; hard?: Hard[] }
+export interface Choices { moss: Moss; windows: number; driveway: Driveway; hard?: Hard[]; mossOff?: boolean }
 
 /** Houses that take a different setup (Bri 2026-11-12: four stories on forested hillsides, no room
  *  for the lift, delicate surfaces). The services each one affects get a fixed price from photos
@@ -81,7 +90,7 @@ export function measure(h: House) {
   const footprint = h.footprintSf && h.footprintSf > 300 ? h.footprintSf : h.sqft / h.stories + 300;
   const perimeter = h.perimeterFt && h.perimeterFt > 60 ? h.perimeterFt : 4.6 * Math.sqrt(footprint); // 4.6: houses aren't square
   return {
-    roofSf: Math.round(footprint * 1.15 + perimeter), // ~6/12 pitch plus a foot of eave
+    roofSf: Math.round(footprint * (h.steep ? STEEP_ROOF : 1.15) + perimeter), // ~6/12 pitch plus a foot of eave
     gutterLf: Math.round(perimeter),
     windows: includedWindows(h.sqft),
   };
@@ -101,7 +110,7 @@ export function servicePrice(key: ServiceKey, h: House, c: Choices): number | nu
   const m = measure(h);
   const sf = STORY_FACTOR.other[h.stories];
   const raw: Partial<Record<ServiceKey, number>> = {
-    "roof-moss": m.roofSf * RATE.roofSf[h.stories] * MOSS_FACTOR[c.moss],
+    "roof-moss": m.roofSf * RATE.roofSf[h.stories] * MOSS_FACTOR[c.moss] * (c.mossOff ? MOSS_OFF : 1),
     gutters: m.gutterLf * RATE.gutterLf * STORY_FACTOR.gutters[h.stories],
     "house-wash": h.sqft * RATE.houseWashSf * sf,
     windows: c.windows * RATE.window * sf,
@@ -129,7 +138,7 @@ export function quote(h: House, picked: ServiceKey[], c: Choices): Quote {
     const alone = servicePrice(s.key, h, c)!;
     return s.key === "gutters" && roof
       ? { key: s.key, label: "Full gutter clean, added to the roof", price: round5(alone * ROOF_GUTTER_SHARE) }
-      : { key: s.key, label: s.label, price: alone };
+      : { key: s.key, label: s.key === "roof-moss" && c.mossOff ? "Roof moss, treated and knocked off" : s.label, price: alone };
   });
   const subtotal = lines.reduce((t, l) => t + l.price, 0);
   const sameVisitOff = lines.length > 1 ? SAME_VISIT_OFF : 0;

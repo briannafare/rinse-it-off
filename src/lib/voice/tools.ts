@@ -6,7 +6,7 @@
  *  the call, so a caller can't route someone else's invoice to themselves. */
 import { lookupHouse } from "@/app/book/actions";
 import { alertOwners } from "@/lib/ghl/alert";
-import { pairing, quote, guessStories, SERVICES, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
+import { pairing, quote, guessStories, measure, SERVICES, LIGHTS_LF, LIGHTS_DETAIL_LF, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
 import { includedWindows } from "@/app/plan/pricing";
 
 const API = "https://services.leadconnectorhq.com";
@@ -130,52 +130,78 @@ const ALIASES: [RegExp, ServiceKey][] = [
   [/roof|moss/i, "roof-moss"], [/gutter/i, "gutters"], [/siding|house ?wash|soft ?wash|exterior wash/i, "house-wash"],
   [/window/i, "windows"], [/drive|walk|sidewalk|path|patio|concrete|pressure/i, "driveway"], [/deck|fence/i, "deck-fence"],
 ];
+const LIGHTS = /light|christmas|holiday/i;
+const yes = (v: unknown) => /\b(yes|true|y)\b/i.test(String(v ?? ""));
 export function parseServices(raw: unknown): ServiceKey[] {
   const parts = (Array.isArray(raw) ? raw.join(",") : String(raw || "")).split(/,|\band\b|\+/);
   const keys = new Set<ServiceKey>();
-  for (const p of parts) for (const [re, k] of ALIASES) if (re.test(p)) { keys.add(k); break; }
+  for (const p of parts) if (!LIGHTS.test(p)) for (const [re, k] of ALIASES) if (re.test(p)) { keys.add(k); break; }
   return [...keys];
 }
 
-export type PriceInput = { contactId?: string; phone?: string; address?: string; services?: unknown; stories?: unknown; squareFeet?: unknown; moss?: unknown; windows?: unknown; driveway?: unknown; hardToReach?: unknown; buildup?: unknown };
+export type PriceInput = { contactId?: string; phone?: string; address?: string; services?: unknown; stories?: unknown; squareFeet?: unknown; moss?: unknown; windows?: unknown; driveway?: unknown; hardToReach?: unknown; buildup?: unknown; tallSide?: unknown; steepRoof?: unknown; mossOff?: unknown; lights?: unknown };
 
 async function work(p: PriceInput) {
   const c = await findContact(p);
   const addr = (p.address && String(p.address).trim()) || (c ? address(c) : "");
   const picked = parseServices(p.services);
-  if (!picked.length) return { error: "I couldn't tell which services they want. Ask which of these: roof moss, gutters, house wash, outside windows, driveway or walkways." };
+  const lightsAsk = `${p.lights ?? ""} ${p.services ?? ""}`;
+  const wantsLights = LIGHTS.test(lightsAsk) || !!String(p.lights ?? "").trim();
+  if (!picked.length && !wantsLights) return { error: "I couldn't tell which services they want. Ask which of these: roof moss, gutters, house wash, outside windows, driveway or walkways." };
   const county = addr ? await lookupHouse(addr) : null;
   const sqft = county?.sqft || Number(String(p.squareFeet || "").replace(/\D/g, "")) || 0;
   if (!sqft) return { error: `I couldn't find the house size${addr ? ` for ${addr}` : ""} in county records. Ask roughly how many square feet the house is, then try again with squareFeet.` };
   const said = Number(String(p.stories || "").replace(/\D/g, ""));
-  const stories = (said >= 1 && said <= 3 ? said : guessStories(sqft, county?.footprintSf) || 2) as Stories;
+  // A daylight basement or lower level on one side makes the house a story taller to work on.
+  const stories = Math.min(3, (said >= 1 && said <= 3 ? said : guessStories(sqft, county?.footprintSf) || 2) + (yes(p.tallSide) ? 1 : 0)) as Stories;
   if (said >= 4) return { error: "Four or more stories gets a fixed price from photos, not an instant one. Ask them to text a photo of each side of the house to this number, or offer Bri's free visit." };
   const heavy = /heavy|years|never|thick|bad/i.test(String(p.buildup || ""));
   const moss = (["light", "patchy", "thick"].find((m) => String(p.moss || "").toLowerCase().includes(m)) || (heavy ? "thick" : "patchy")) as Moss;
   const driveway = (["small", "typical", "large"].find((m) => String(p.driveway || "").toLowerCase().includes(m)) || "typical") as Driveway;
   const windows = Number(String(p.windows || "").replace(/\D/g, "")) || includedWindows(sqft);
-  const hard = /yes|true|tall|steep|slope|hill|cedar|shake|tile|stucco|paint/i.test(String(p.hardToReach || "")) ? (["lift", "surface"] as Choices["hard"]) : [];
-  const choices: Choices = { moss, windows, driveway, hard };
-  const house = { sqft, stories, footprintSf: county?.footprintSf, perimeterFt: county?.perimeterFt };
-  return { c, addr: county?.matched || addr, picked, house, choices, q: quote(house, picked, choices), fromCounty: !!county, heavy };
+  const hard = /yes|true|slope|hill|lift|tree|wire|cedar|shake|tile|stucco|paint/i.test(String(p.hardToReach || "")) ? (["lift", "surface"] as Choices["hard"]) : [];
+  const choices: Choices = { moss, windows, driveway, hard, mossOff: yes(p.mossOff) };
+  const house = { sqft, stories, footprintSf: county?.footprintSf, perimeterFt: county?.perimeterFt, steep: yes(p.steepRoof) };
+  const q = quote(house, picked, choices);
+  // Seasonal lights: front roofline about a third of the outline unless they want it all the way around.
+  let lights: { feet: number; windows: number; price: number; all: boolean } | "permanent" | null = null;
+  if (wantsLights && /permanent/i.test(lightsAsk)) lights = "permanent";
+  else if (wantsLights) {
+    const all = /all|whole|around|entire|every/i.test(lightsAsk);
+    const feet = Math.round(measure(house).gutterLf * (all ? 1 : 0.35));
+    const win = Number(/(\d+)\s*windows?/i.exec(lightsAsk)?.[1]) || 0; // ponytail: a window outline is about 16 feet
+    const price = Math.round((feet * LIGHTS_LF[stories] + win * 16 * LIGHTS_DETAIL_LF) / 5) * 5;
+    lights = { feet, windows: win, price, all };
+    q.lines.push({ key: "other", label: `Seasonal holiday lights, ${all ? "roofline all the way around" : "front roofline"}${win ? ` and ${win} windows` : ""}`, price });
+    q.subtotal += price;
+    q.total += price;
+  }
+  return { c, addr: county?.matched || addr, picked, house, choices, q, fromCounty: !!county, heavy, lights };
 }
 
 /** Price only: nothing is created. */
 export async function price(p: PriceInput): Promise<string> {
   const w = await work(p);
   if ("error" in w) return w.error!;
-  const { q, house, addr, picked, fromCounty, heavy } = w;
+  const { q, house, addr, picked, fromCounty, heavy, lights, choices } = w;
   const lines = q.lines.map((l) => `${l.label} ${usd(l.price)}`);
   const s: string[] = [];
   s.push(`House: ${addr || "address not given"}, ${house.sqft.toLocaleString("en-US")} sq ft${fromCounty ? " from county records" : " as they said"}, ${house.stories} ${house.stories === 1 ? "story" : "stories"}.`);
-  if (lines.length) s.push(`Prices: ${lines.join(", ")}.${q.sameVisitOff ? ` ${usd(q.sameVisitOff)} off for doing them on one visit.` : ""}${q.minimumGap ? ` Every visit is at least $295, so the visit comes to $295.` : ""} Total ${usd(q.total)}.`);
+  if (lines.length) s.push(`Prices: ${lines.join(", ")}.${q.sameVisitOff ? ` ${usd(q.sameVisitOff)} off for doing them on one visit.` : ""}${q.minimumGap ? ` Every visit is at least $295, so the cleaning comes to $295.` : ""} Total ${usd(q.total)}.`);
   if (q.review.length) s.push(`${q.review.join(" and ")}: priced from photos because of how the house is built or reached. They text a photo of each side to this number and get a fixed price within one business day.`);
   if (q.unpriced.length) s.push(`${q.unpriced.join(" and ")}: no instant price. Offer Bri's free visit to look.`);
+  if (q.lines.some((l) => l.key === "roof-moss") && (choices.moss === "thick" || choices.mossOff)) {
+    const other = quote(house, ["roof-moss"], { ...choices, mossOff: !choices.mossOff }).lines[0].price;
+    const roof = q.lines.find((l) => l.key === "roof-moss")!.price;
+    s.push(`Thick moss has two ways to go, give them both: treated only is ${usd(choices.mossOff ? other : roof)} for the roof (the treatment kills it and the dead moss washes off over the next few rains), or treated and knocked off on the visit is ${usd(choices.mossOff ? roof : other)}. On the very tallest peaks the crew may only be able to treat it. If they pick the other one, run this again with mossOff ${choices.mossOff ? "no" : "yes"}.`);
+  }
+  if (lights === "permanent") s.push("Permanent lights: no price on the phone. Book the free visit so one of us can come out and give the estimate.");
+  else if (lights) s.push(`Seasonal lights: about ${lights.feet} feet of ${lights.all ? "roofline all the way around" : "front roofline"} at ${usd(LIGHTS_LF[house.stories])} a foot${lights.windows ? `, plus ${lights.windows} windows outlined at ${usd(LIGHTS_DETAIL_LF)} a foot` : ""}: about ${usd(lights.price)}, put up for the season and taken down after. Roofline is ${usd(8)} a foot on a first floor, ${usd(10)} on a second and ${usd(12)} on a third; windows, eaves and lower rooflines are ${usd(LIGHTS_DETAIL_LF)} a foot. The feet are measured from the house outline, so the final price follows the crew's measurement.`);
   const add = pairing(picked);
   if (add) s.push(`Good add-on to mention once: ${SERVICES.find((x) => x.key === add.key)!.label}. ${add.why}`);
-  if (fromCounty) s.push(`Before you give the price, check the house with them: "County records show about ${house.sqft.toLocaleString("en-US")} square feet, ${house.stories} ${house.stories === 1 ? "story" : "stories"}. Sound right?" If not, run this again with what they say.`);
+  if (fromCounty && q.lines.length) s.push(`Before you give the price, check the house with them: "County records show about ${house.sqft.toLocaleString("en-US")} square feet, ${house.stories} ${house.stories === 1 ? "story" : "stories"}. Sound right?" If not, run this again with what they say.`);
   if (heavy) s.push("Heavy buildup: this is priced for thick moss. Tell them years of moss or algae can take a second trip (we treat it one day and come back to finish) and the price can change once the crew sees it. Use the photo-request text so the team can confirm the price from photos before the visit.");
-  s.push("When you say the price, say it holds unless the crew finds something different on site from what you talked about, and they'd check with them before changing anything. Offer to text the estimate so they can accept it.");
+  if (q.lines.length) s.push("When you say the price, say it holds unless the crew finds something different on site from what you talked about, and they'd check with them before changing anything. Offer to text the estimate so they can accept it.");
   return s.join(" ");
 }
 
