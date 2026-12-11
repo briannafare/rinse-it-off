@@ -101,8 +101,8 @@ export default function GiveawayRulesPage() {
                 </h2>
                 <p className="mt-3 text-base leading-relaxed text-[#3B4247]">
                   From December 13 to December 24, 2026, we post one question a day on Instagram and
-                  Facebook. Answer it in the comments and DM us the word COAST, and you have one
-                  entry for that day. Bonus entries come from
+                  Facebook. Follow us, answer it in the comments and DM us the word COAST. That&apos;s
+                  one entry for that day. Bonus entries come from
                   sharing on Instagram, requesting a free quote, and sending us a friend who requests
                   one. On December 25 we draw one winner at random for $350 toward a stay at The
                   Louie Boutique Motel in Newport, Oregon, plus a road-trip kit from two Portland-area
@@ -149,25 +149,24 @@ export default function GiveawayRulesPage() {
               </Rule>
 
               <Rule icon={MessageSquare} title="How to enter each day">
-                <p className="font-semibold text-[#0C1215]">On Instagram, do all four:</p>
+                <p className="font-semibold text-[#0C1215]">On Instagram, do all three:</p>
                 <Steps
                   items={[
                     <>Follow <a href={IG_URL} className={a}>{IG}</a>.</>,
-                    <>Comment your answer to that day&apos;s question on that day&apos;s post.</>,
-                    <>Tag a friend in that same comment.</>,
+                    <>Comment your answer to that day&apos;s question and tag the business you picked.</>,
                     <>DM us the word COAST.</>,
                   ]}
                 />
                 <p className="pt-2 font-semibold text-[#0C1215]">On Facebook, do all three:</p>
                 <Steps
                   items={[
-                    <>Follow or like the Rinse It Off page.</>,
+                    <>Like the Rinse It Off page.</>,
                     <>Comment your answer to that day&apos;s question on that day&apos;s post.</>,
-                    <>DM us the word COAST on Messenger.</>,
+                    <>Message us the word COAST.</>,
                   ]}
                 />
                 <p className="pt-2">
-                  Tagging a friend isn&apos;t required on Facebook. You can enter once per day, so the
+                  Tagging a friend is welcome, but it doesn&apos;t earn entries. You can enter once per day, so the
                   most daily entries anyone can have is 12. Entering on both Instagram and Facebook on
                   the same day still counts as one entry for that day.
                 </p>
@@ -225,7 +224,7 @@ export default function GiveawayRulesPage() {
                 </p>
                 <p>
                   Before we announce anyone, a person on our team checks the winner&apos;s entries by
-                  hand: the follow, the comments, the tagged friend on Instagram, the COAST messages and
+                  hand: the follow, the comments, the COAST messages and
                   any confirmed quote.
                 </p>
               </Rule>
