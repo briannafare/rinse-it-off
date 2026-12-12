@@ -7,7 +7,7 @@ import { lookupHouse } from "./actions";
 import { useFormGuard } from "@/components/Honeypot";
 import { arrivalWindow } from "@/lib/appointment-time.mjs";
 import {
-  CONDITION_CAP, DRIVEWAY_SF, FLOOR, HARD, MOSS_LABEL, RATE, SAME_VISIT_OFF, SERVICES, SIZE_BANDS, VISIT_MIN,
+  DRIVEWAY_SF, FLOOR, HARD, MOSS_LABEL, RATE, SAME_VISIT_OFF, SERVICES, SIZE_BANDS, VISIT_MIN,
   guessStories, measure, pairing, quote, servicePrice,
   type Choices, type Driveway, type Hard, type House, type Moss, type ServiceKey, type Stories,
 } from "@/lib/one-time-estimate";
@@ -15,8 +15,8 @@ import {
 /** One-time cleaning: address (size and outline from public records) → what needs
  *  cleaning, priced for that house → one total → a day → name and mobile.
  *  Bri 2026-11-11: a real number, not a range plus "book a visit"; priced from crew cost and
- *  local competitors; no $500 for ten windows; few questions. Condition can move the price by at most
- *  CONDITION_CAP, with their OK. A free quote visit stays available as the second path.
+ *  local competitors; no $500 for ten windows; few questions. If the crew finds more than was
+ *  priced, the price changes only with their OK. A free quote visit stays available as the second path.
  *  Writes into GHL through the /assessment action, which recomputes the price. */
 
 const PHONE = "+19716264146";
@@ -553,8 +553,8 @@ export default function BookPage() {
               )}
 
               {q.lines.length > 0 && <p className="mt-4 text-[15px] leading-relaxed text-[#3B4247]">
-                We check the house when we arrive, before we start. If it needs more than you picked (thicker moss, say), we show you photos first.
-                The most it can go up is {money(CONDITION_CAP)}, and you can say no.
+                We check the house when we arrive, before we start. If it needs more than you picked (thicker moss, say),
+                we show you photos and the new price first. Nothing changes unless you say yes.
               </p>}
             </Step>
           )}

@@ -7,8 +7,8 @@
  *  $295 visit minimum carries small jobs and a second service on the same visit gets
  *  SAME_VISIT_OFF. SuperMe panel check (Paul Ghio, Kyle Poyar, Lenny Rachitsky, Dan Hockenmaier,
  *  Peter Kazanjy, 2026-11-11, https://superme.ai/chat/2h598f3u9at2azopcmxvp). No minimum on a day
- *  the crew is already nearby. Condition can move the price by at most CONDITION_CAP, and only
- *  with the homeowner's OK. The text assistant and phone receptionist price guides
+ *  the crew is already nearby. If the crew finds more than was
+ *  priced, the price changes only with the homeowner's OK (Bri 2026-12-11 dropped the old $75 cap). The text assistant and phone receptionist price guides
  *  (~/tools/rinse-it-off-ghl/) must match these numbers: scripts/print-price-guide.mts prints them.
  *  Windows: Bri 2026-11-12, 2-3 minutes a window with the water-fed pole, so ~20 an hour. */
 import { includedWindows } from "@/app/plan/pricing";
@@ -46,14 +46,14 @@ export const STORY_FACTOR: Record<"gutters" | "other", Record<Stories, number>> 
 export const VISIT_MIN = 295;
 export const SAME_VISIT_OFF = 75; // two or more services on one visit share the drive and setup
 export const ROOF_GUTTER_SHARE = 0.5; // the roof job already flushes the gutters; a full clean on top is half price
-export const CONDITION_CAP = 75;
 // Bri 2026-12-10, from a tall, complex house (2 stories over a daylight basement, steep peaks) the
 // engine had at $795 that she'd bid $1,000 treated or $1,400 with the moss knocked off.
 export const STEEP_ROOF = 1.5; // roof area over footprint on steep, many-peaked roofs (1.15 at 6/12 pitch)
 export const MOSS_OFF = 1.4; // thick moss knocked off on the visit, on top of the treatment
 // Seasonal holiday lights, per linear foot (Bri 2026-12-10): roofline by its height, and the
 // details (windows, eaves, lower rooflines) at the first-floor rate. Permanent lights: estimate visit only.
-export const LIGHTS_LF: Record<Stories, number> = { 1: 8, 2: 10, 3: 12 };
+export const LIGHTS_LF: Record<Stories, number> = { 1: 8, 2: 10, 3: 12 }; // includes the lights
+export const LIGHTS_MIN = 700; // Bri 2026-12-11: a very basic job, but not out of the picture
 export const LIGHTS_DETAIL_LF = 8;
 export const DRIVEWAY_SF: Record<Driveway, number> = { small: 450, typical: 750, large: 1100 }; // driveway + front walk
 export const MOSS_LABEL: Record<Moss, string> = {
@@ -73,8 +73,7 @@ export interface Choices { moss: Moss; windows: number; driveway: Driveway; hard
 
 /** Houses that take a different setup (Bri 2026-11-12: four stories on forested hillsides, no room
  *  for the lift, delicate surfaces). The services each one affects get a fixed price from photos
- *  instead of an instant one; everything else stays instant. CONDITION_CAP is only for ordinary
- *  variation. SuperMe panel 2026-11-12: https://superme.ai/chat/2h5e3glcc8jhnwvtfyqdd */
+ *  instead of an instant one; everything else stays instant. SuperMe panel 2026-11-12: https://superme.ai/chat/2h5e3glcc8jhnwvtfyqdd */
 export type Hard = "tall" | "slope" | "lift" | "surface";
 const UP_HIGH: ServiceKey[] = ["roof-moss", "gutters", "house-wash"];
 export const HARD: Record<Hard, { label: string; reviews: ServiceKey[] }> = {

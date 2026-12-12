@@ -6,7 +6,7 @@
  *  the call, so a caller can't route someone else's invoice to themselves. */
 import { lookupHouse } from "@/app/book/actions";
 import { alertOwners } from "@/lib/ghl/alert";
-import { pairing, quote, guessStories, measure, SERVICES, LIGHTS_LF, LIGHTS_DETAIL_LF, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
+import { pairing, quote, guessStories, measure, SERVICES, LIGHTS_LF, LIGHTS_DETAIL_LF, LIGHTS_MIN, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
 import { includedWindows } from "@/app/plan/pricing";
 
 const API = "https://services.leadconnectorhq.com";
@@ -170,7 +170,7 @@ async function work(p: PriceInput) {
     const all = /all|whole|around|entire|every/i.test(lightsAsk);
     const feet = Math.round(measure(house).gutterLf * (all ? 1 : 0.35));
     const win = Number(/(\d+)\s*windows?/i.exec(lightsAsk)?.[1]) || 0; // ponytail: a window outline is about 16 feet
-    const price = Math.round((feet * LIGHTS_LF[stories] + win * 16 * LIGHTS_DETAIL_LF) / 5) * 5;
+    const price = Math.max(LIGHTS_MIN, Math.round((feet * LIGHTS_LF[stories] + win * 16 * LIGHTS_DETAIL_LF) / 5) * 5);
     lights = { feet, windows: win, price, all };
     q.lines.push({ key: "other", label: `Seasonal holiday lights, ${all ? "roofline all the way around" : "front roofline"}${win ? ` and ${win} windows` : ""}`, price });
     q.subtotal += price;
@@ -196,7 +196,7 @@ export async function price(p: PriceInput): Promise<string> {
     s.push(`Thick moss has two ways to go, give them both: treated only is ${usd(choices.mossOff ? other : roof)} for the roof (the treatment kills it and the dead moss washes off over the next few rains), or treated and knocked off on the visit is ${usd(choices.mossOff ? roof : other)}. On the very tallest peaks the crew may only be able to treat it. If they pick the other one, run this again with mossOff ${choices.mossOff ? "no" : "yes"}.`);
   }
   if (lights === "permanent") s.push("Permanent lights: no price on the phone. Book the free visit so one of us can come out and give the estimate.");
-  else if (lights) s.push(`Seasonal lights: about ${lights.feet} feet of ${lights.all ? "roofline all the way around" : "front roofline"} at ${usd(LIGHTS_LF[house.stories])} a foot${lights.windows ? `, plus ${lights.windows} windows outlined at ${usd(LIGHTS_DETAIL_LF)} a foot` : ""}: about ${usd(lights.price)}, put up for the season and taken down after. Roofline is ${usd(8)} a foot on a first floor, ${usd(10)} on a second and ${usd(12)} on a third; windows, eaves and lower rooflines are ${usd(LIGHTS_DETAIL_LF)} a foot. The feet are measured from the house outline, so the final price follows the crew's measurement.`);
+  else if (lights) s.push(`Seasonal lights: about ${lights.feet} feet of ${lights.all ? "roofline all the way around" : "front roofline"} at ${usd(LIGHTS_LF[house.stories])} a foot${lights.windows ? `, plus ${lights.windows} windows outlined at ${usd(LIGHTS_DETAIL_LF)} a foot` : ""}: about ${usd(lights.price)}${lights.price === LIGHTS_MIN ? ` (the lights minimum is ${usd(LIGHTS_MIN)})` : ""}. That includes the lights, putting them up for the season and taking them down after. Roofline is ${usd(8)} a foot on a first floor, ${usd(10)} on a second and ${usd(12)} on a third; windows, eaves and lower rooflines are ${usd(LIGHTS_DETAIL_LF)} a foot. The feet are measured from the house outline, so the final price follows the crew's measurement.`);
   const add = pairing(picked);
   if (add) s.push(`Good add-on to mention once: ${SERVICES.find((x) => x.key === add.key)!.label}. ${add.why}`);
   if (fromCounty && q.lines.length) s.push(`Before you give the price, check the house with them: "County records show about ${house.sqft.toLocaleString("en-US")} square feet, ${house.stories} ${house.stories === 1 ? "story" : "stories"}. Sound right?" If not, run this again with what they say.`);

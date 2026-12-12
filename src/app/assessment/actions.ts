@@ -6,7 +6,7 @@ import { JUNK_AT, junkReasons, trap } from "@/lib/lead-guard.mjs";
 import { alertOwners } from "@/lib/ghl/alert";
 import { appointmentWindow } from "@/lib/appointment-time.mjs";
 import { cleanRange } from "../plan/pricing";
-import { CONDITION_CAP, HARD, SAME_VISIT_OFF, VISIT_MIN, quote, type Choices, type House, type ServiceKey } from "@/lib/one-time-estimate";
+import { HARD, SAME_VISIT_OFF, VISIT_MIN, quote, type Choices, type House, type ServiceKey } from "@/lib/one-time-estimate";
 
 const GHL_API_KEY = process.env.GHL_API_KEY;
 const GHL_LOCATION_ID = process.env.GHL_LOCATION_ID;
@@ -188,7 +188,7 @@ export async function submitAssessmentForm(
           (priced.sameVisitOff ? `, less ${$(priced.sameVisitOff)} for one visit` : "") +
           `. Total ${$(total)}` +
           (priced.minimumGap ? ` (${$(VISIT_MIN - priced.minimumGap)} raised to the ${$(VISIT_MIN)} visit minimum; drop it if the crew is nearby that day)` : "") +
-          `. Condition can add up to ${$(CONDITION_CAP)}, only with their OK.`,
+          `. If the crew finds more than this, show photos and the new price and get their OK first.`,
       );
       const c = once!.price!.choices;
       const extras = [
