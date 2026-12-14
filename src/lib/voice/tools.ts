@@ -4,7 +4,7 @@
  *  bookings. Every tool answers in plain sentences, because the agent reads the result and talks.
  *  Documents only ever go to the phone/email already on the contact, never to a number said on
  *  the call, so a caller can't route someone else's invoice to themselves. */
-import { depositOnAccept, DEPOSIT_TERM } from "@/lib/ghl/deposit";
+import { DEPOSIT_TERM } from "@/lib/ghl/deposit";
 import { lookupHouse } from "@/app/book/actions";
 import { alertOwners } from "@/lib/ghl/alert";
 import { pairing, quote, guessStories, measure, SERVICES, LIGHTS_LF, LIGHTS_DETAIL_LF, LIGHTS_MIN, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
@@ -224,7 +224,6 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
       altId: LOC, altType: "location", name: `EST : ${name(c)}`, title: "ESTIMATE", currency: "USD", liveMode: true,
       frequencySettings: { enabled: false },
       issueDate: iso(now), expiryDate: iso(expiry),
-      ...depositOnAccept(iso(expiry)), // 50% deposit on accept; if GHL rejects it nothing is sent and Bri + Alstun get the quote
       businessDetails: { name: "Rinse It Off — Fresh Rinse LLC", website: "rinseitoff.com" },
       contactDetails: { id: c.id, name: name(c), ...(c.email ? { email: c.email } : {}), ...(c.phone ? { phoneNo: c.phone } : {}) },
       items: q.minimumGap ? [...lines, { name: "Visit minimum", description: "Every visit is at least $295", currency: "USD", qty: 1, amount: q.minimumGap, type: "one_time" }] : lines,
@@ -243,7 +242,7 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
   if (!sent) await alertOwners(`Maggie's estimate ${est?.estimateNumber ?? ""} saved but didn't send`, quoteLines);
   await ghl(`/contacts/${c.id}/tags`, { method: "POST", body: { tags: ["quote-sent", "maggie-quote"] } });
   return sent
-    ? `Done: estimate ${est?.estimateNumber ?? ""} for ${usd(q.total)} was just texted${c.email ? " and emailed" : ""} to them. They tap the link, accept it and pay half as a deposit to hold their day, then pick the day with you or Bri.`
+    ? `Done: estimate ${est?.estimateNumber ?? ""} for ${usd(q.total)} was just texted${c.email ? " and emailed" : ""} to them. They tap the link and accept it, then we text them the deposit, half the total, to hold their day. They pick the day with you or Bri.`
     : `Estimate ${est?.estimateNumber ?? ""} is saved but didn't send. Tell them Bri will text it to them shortly.`;
 }
 

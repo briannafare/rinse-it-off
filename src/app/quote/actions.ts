@@ -20,7 +20,7 @@ import type {
   SendToGhlResult,
 } from "@/lib/quote/types";
 import { dropBalance, halfOf, readBalance, writeBalance } from "@/lib/jobs/balance";
-import { depositOnAccept, DEPOSIT_TERM } from "@/lib/ghl/deposit";
+import { DEPOSIT_TERM } from "@/lib/ghl/deposit";
 import { INVOICE_EMAIL_DEPOSIT, INVOICE_EMAIL_FULL, setInvoiceEmailTemplate } from "@/lib/ghl/invoiceEmail";
 import { moveStage } from "@/lib/ghl/stages";
 
@@ -402,9 +402,9 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
       }
       return { res: await fetch(`${GHL_API_BASE}${inv ? "/invoices/" : "/invoices/estimate"}`, { method: "POST", headers: ghlHeaders, body: JSON.stringify(body) }), updated: false };
     };
-    // Every estimate carries the 50% deposit. No fallback: if GHL rejects the deposit fields the estimate is
-    // not saved or sent, and the error below says so (an estimate without a deposit is the thing we fixed).
-    const { res, updated } = await write(inv ? invoiceBody() : { ...baseEstimateBody, ...depositOnAccept(isoDate(expiry)) });
+    // Estimates carry the 50% deposit in their terms; when the customer accepts, the estimate-deposits cron
+    // sends the deposit invoice and parks the balance for /jobs (src/lib/ghl/deposit.ts).
+    const { res, updated } = await write(inv ? invoiceBody() : baseEstimateBody);
     if (res.ok) {
       const data = (await res.json()) as { _id?: string; id?: string; estimate?: { _id?: string; id?: string } };
       estimateId = data._id || data.id || data.estimate?._id || data.estimate?.id || (updated ? (inv ? payload.ghl?.invoiceId : payload.ghl?.estimateId) ?? "" : "");
@@ -417,7 +417,7 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
                   ? `${updated ? "Updated the deposit invoice" : "Created the deposit invoice"}: ${usd(deposit)} due now. The other ${usd(total - deposit)} waits until the crew marks the job done in /jobs`
                   : `${updated ? "Updated the earlier invoice" : "Created the invoice"}: ${usd(total)} in one payment, due ${inv.jobDate}, no deposit`)
               : (updated ? "Updated the earlier estimate" : "Created") +
-              " with the 50% deposit: when they accept, GHL sends them to pay half",
+              ": when they accept, the 50% deposit invoice is texted to them within a minute, and the other half waits in /jobs until the job is done",
           }
         : fail("Estimate created but no id returned");
       if (inv && estimateId) {
@@ -452,7 +452,7 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
       result.estimate = fail(
         inv
           ? `Invoice failed (${res.status})`
-          : `Estimate NOT saved or sent (${res.status}): GHL rejected it, possibly the 50% deposit settings. Nothing went to the customer. Text Bri.`,
+          : `Estimate NOT saved or sent (${res.status}): GHL rejected it. Nothing went to the customer. Text Bri.`,
       );
     }
   } catch (e) {
