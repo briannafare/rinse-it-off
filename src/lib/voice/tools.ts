@@ -4,6 +4,7 @@
  *  bookings. Every tool answers in plain sentences, because the agent reads the result and talks.
  *  Documents only ever go to the phone/email already on the contact, never to a number said on
  *  the call, so a caller can't route someone else's invoice to themselves. */
+import { depositOnAccept, DEPOSIT_TERM } from "@/lib/ghl/deposit";
 import { lookupHouse } from "@/app/book/actions";
 import { alertOwners } from "@/lib/ghl/alert";
 import { pairing, quote, guessStories, measure, SERVICES, LIGHTS_LF, LIGHTS_DETAIL_LF, LIGHTS_MIN, type Choices, type Driveway, type Moss, type ServiceKey, type Stories } from "@/lib/one-time-estimate";
@@ -213,6 +214,7 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
   if (!c) return "I need their record first. Get their full name and confirm the phone number they're calling from, and take a message for Bri instead.";
   if (!q.lines.length) return "Nothing here has an instant price, so there's no estimate to send. Offer Bri's free visit.";
   const now = new Date();
+  const expiry = new Date(now.getTime() + 30 * 864e5);
   const iso = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); // GHL rejects a UTC "tomorrow" after 4pm Pacific
   const lines = q.lines.map((l) => ({ name: l.label, description: addr ? `At ${addr}` : "", currency: "USD", qty: 1, amount: l.price, type: "one_time" }));
   const off = q.subtotal - q.total; // same-visit discount, net of the minimum
@@ -221,12 +223,13 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
     body: {
       altId: LOC, altType: "location", name: `EST : ${name(c)}`, title: "ESTIMATE", currency: "USD", liveMode: true,
       frequencySettings: { enabled: false },
-      issueDate: iso(now), expiryDate: iso(new Date(now.getTime() + 30 * 864e5)),
+      issueDate: iso(now), expiryDate: iso(expiry),
+      ...depositOnAccept(iso(expiry)), // 50% deposit on accept; if GHL rejects it nothing is sent and Bri + Alstun get the quote
       businessDetails: { name: "Rinse It Off — Fresh Rinse LLC", website: "rinseitoff.com" },
       contactDetails: { id: c.id, name: name(c), ...(c.email ? { email: c.email } : {}), ...(c.phone ? { phoneNo: c.phone } : {}) },
       items: q.minimumGap ? [...lines, { name: "Visit minimum", description: "Every visit is at least $295", currency: "USD", qty: 1, amount: q.minimumGap, type: "one_time" }] : lines,
       discount: off > 0 ? { type: "fixed", value: off, description: "Two or more services on one visit" } : { type: "percentage", value: 0 },
-      termsNotes: `<ul><li>Priced from county records and the condition described on the phone. If the crew finds something different on site, like heavier moss or algae, they'll check with you before changing anything</li>${heavy ? "<li>Years of moss or algae can take a second trip: we treat it one day and come back to finish. The crew confirms the price once they see it</li>" : ""}<li>Services weather-dependent</li><li>48-hour re-rinse guarantee</li></ul>`,
+      termsNotes: `<ul><li>Priced from county records and the condition described on the phone. If the crew finds something different on site, like heavier moss or algae, they'll check with you before changing anything</li>${heavy ? "<li>Years of moss or algae can take a second trip: we treat it one day and come back to finish. The crew confirms the price once they see it</li>" : ""}${DEPOSIT_TERM}<li>Services weather-dependent</li><li>48-hour re-rinse guarantee</li></ul>`,
       sentTo: { ...(c.email ? { email: [c.email] } : {}), ...(c.phone ? { phoneNo: [c.phone] } : {}) },
     },
   });
@@ -240,7 +243,7 @@ export async function sendEstimate(p: PriceInput): Promise<string> {
   if (!sent) await alertOwners(`Maggie's estimate ${est?.estimateNumber ?? ""} saved but didn't send`, quoteLines);
   await ghl(`/contacts/${c.id}/tags`, { method: "POST", body: { tags: ["quote-sent", "maggie-quote"] } });
   return sent
-    ? `Done: estimate ${est?.estimateNumber ?? ""} for ${usd(q.total)} was just texted${c.email ? " and emailed" : ""} to them. They tap the link and accept it, then pick a day with you or Bri.`
+    ? `Done: estimate ${est?.estimateNumber ?? ""} for ${usd(q.total)} was just texted${c.email ? " and emailed" : ""} to them. They tap the link, accept it and pay half as a deposit to hold their day, then pick the day with you or Bri.`
     : `Estimate ${est?.estimateNumber ?? ""} is saved but didn't send. Tell them Bri will text it to them shortly.`;
 }
 

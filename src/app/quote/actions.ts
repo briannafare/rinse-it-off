@@ -20,6 +20,7 @@ import type {
   SendToGhlResult,
 } from "@/lib/quote/types";
 import { dropBalance, halfOf, readBalance, writeBalance } from "@/lib/jobs/balance";
+import { depositOnAccept, DEPOSIT_TERM } from "@/lib/ghl/deposit";
 import { INVOICE_EMAIL_DEPOSIT, INVOICE_EMAIL_FULL, setInvoiceEmailTemplate } from "@/lib/ghl/invoiceEmail";
 import { moveStage } from "@/lib/ghl/stages";
 
@@ -111,32 +112,8 @@ export async function searchGhlContacts(
   }
 }
 
-// ── Deposit / auto-invoice builder ────────────────────────────────────────────
-/** BEST-READING IMPLEMENTATION — the exact wire shapes of paymentScheduleConfig
- *  and autoInvoice on CreateEstimatesDto are only partially documented (see
- *  research/ghl-capability.md: type=percentage + depositDateType=estimate_accepted
- *  is confirmed; the schedules[] entry shape and autoInvoice sub-schema are not).
- *  Kept in ONE place so a correction is a one-line change. sendQuoteToGhl
- *  retries estimate creation WITHOUT these fields if GHL rejects the body, so
- *  a wrong guess degrades to "estimate without deposit schedule", never a
- *  blocked send. */
-function buildDepositScheduleConfig(): Record<string, unknown> {
-  return {
-    paymentScheduleConfig: {
-      type: "percentage",
-      dateConfig: {
-        depositDateType: "estimate_accepted",
-        scheduleDateType: "regular_interval",
-      },
-      // 50% deposit due when the estimate is accepted; balance on completion.
-      schedules: [{ value: 50 }],
-    },
-    autoInvoice: { enabled: true },
-  };
-}
-
 const TERMS_NOTES_HTML =
-  "<ul><li>Deposit required to schedule</li><li>Balance due upon completion</li><li>Quote valid 30 days</li><li>Services weather-dependent</li><li>Not responsible for pre-existing damage</li></ul>";
+  "<ul>" + DEPOSIT_TERM + "<li>Quote valid 30 days</li><li>Services weather-dependent</li><li>Not responsible for pre-existing damage</li></ul>";
 
 /** Rinse It Off's residential terms PDF, already in the GHL media library (attached to past invoices). */
 const RES_TERMS_PDF = {
@@ -425,17 +402,9 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
       }
       return { res: await fetch(`${GHL_API_BASE}${inv ? "/invoices/" : "/invoices/estimate"}`, { method: "POST", headers: ghlHeaders, body: JSON.stringify(body) }), updated: false };
     };
-    // First attempt: with the 50%-deposit schedule + autoInvoice (best reading).
-    let { res, updated } = await write(inv ? invoiceBody() : { ...baseEstimateBody, ...buildDepositScheduleConfig() });
-    let usedDeposit = true;
-    if (!inv && !res.ok && res.status >= 400 && res.status < 500) {
-      // Shape rejected — retry WITHOUT the ambiguous deposit/autoInvoice fields
-      // so the core estimate still goes out (fail-soft, per spec).
-      const body = await res.text();
-      console.warn("Estimate with deposit config rejected, retrying without:", res.status, body);
-      ({ res, updated } = await write(baseEstimateBody));
-      usedDeposit = false;
-    }
+    // Every estimate carries the 50% deposit. No fallback: if GHL rejects the deposit fields the estimate is
+    // not saved or sent, and the error below says so (an estimate without a deposit is the thing we fixed).
+    const { res, updated } = await write(inv ? invoiceBody() : { ...baseEstimateBody, ...depositOnAccept(isoDate(expiry)) });
     if (res.ok) {
       const data = (await res.json()) as { _id?: string; id?: string; estimate?: { _id?: string; id?: string } };
       estimateId = data._id || data.id || data.estimate?._id || data.estimate?.id || (updated ? (inv ? payload.ghl?.invoiceId : payload.ghl?.estimateId) ?? "" : "");
@@ -448,7 +417,7 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
                   ? `${updated ? "Updated the deposit invoice" : "Created the deposit invoice"}: ${usd(deposit)} due now. The other ${usd(total - deposit)} waits until the crew marks the job done in /jobs`
                   : `${updated ? "Updated the earlier invoice" : "Created the invoice"}: ${usd(total)} in one payment, due ${inv.jobDate}, no deposit`)
               : (updated ? "Updated the earlier estimate" : "Created") +
-              (usedDeposit ? " with 50% deposit schedule + auto-invoice" : " WITHOUT deposit schedule (GHL rejected the schedule fields — set the deposit in the GHL UI)"),
+              " with the 50% deposit: when they accept, GHL sends them to pay half",
           }
         : fail("Estimate created but no id returned");
       if (inv && estimateId) {
@@ -480,7 +449,11 @@ export async function sendQuoteToGhl(payload: SendQuotePayload): Promise<SendToG
     } else {
       const body = await res.text();
       console.error("GHL estimate failed:", res.status, body);
-      result.estimate = fail(`${inv ? "Invoice" : "Estimate"} failed (${res.status})`);
+      result.estimate = fail(
+        inv
+          ? `Invoice failed (${res.status})`
+          : `Estimate NOT saved or sent (${res.status}): GHL rejected it, possibly the 50% deposit settings. Nothing went to the customer. Text Bri.`,
+      );
     }
   } catch (e) {
     console.error("GHL estimate error:", e);
